@@ -1,0 +1,3 @@
+/// a doc comment
+/* outer /* inner_word */ still_outer */
+after_comment

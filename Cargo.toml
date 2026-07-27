@@ -1,0 +1,20 @@
+# ailang compiler workspace
+# 依据：AILANG.md §68（项目结构）、§67（实现语言与工具）
+# 宿主语言 Rust（§67 line 2711）；crate 统一 ail-* 前缀；编译器二进制 ailc（§68 line 2734）。
+[workspace]
+resolver = "2"
+members = [
+    "compiler/ail-ast",
+    "compiler/ail-lexer",
+    "compiler/ailc",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+authors = ["ailang contributors"]
+license = "Apache-2.0"
+rust-version = "1.95"
+repository = "https://github.com/miuiadmin/ailang"
+
+# 依赖方向强制（§68 line 2747）：ailc → lexer → ast；循环依赖在编译期被 Cargo 挡掉。

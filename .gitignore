@@ -1,0 +1,13 @@
+# Rust 构建产物（注：全局 ~/.cargo/config.toml 可能重定向 target-dir 至 ~/.cargo-target）
+/target
+**/*.rs.bk
+
+# Cargo.lock 保留入版本控制（ailc 为 binary crate）
+
+# Editor / OS cruft
+*.swp
+*.swo
+*~
+.DS_Store
+.idea/
+.vscode/

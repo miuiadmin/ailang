@@ -1,0 +1,16 @@
+[package]
+name = "ailc"
+description = "AILang 编译器二进制（rustc 式；AILANG.md §68 line 2734）"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "ailc"
+path = "src/main.rs"
+
+[dependencies]
+ail-ast = { path = "../ail-ast" }
+ail-lexer = { path = "../ail-lexer" }

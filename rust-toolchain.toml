@@ -1,0 +1,5 @@
+# 固定 stable 工具链（可复现构建，对齐确定性主题）。
+# 当前 stable = 1.97.0；另装 1.95.0（见 rust-version in Cargo.toml）。
+[toolchain]
+channel = "stable"
+components = ["rustfmt", "clippy"]
