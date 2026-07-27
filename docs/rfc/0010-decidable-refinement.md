@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **状态** | 草案（Draft v1）—— 待 review（收敛轨迹 v1=…待对抗验证）|
+| **状态** | 草案（Draft v2）—— 待 review（pass-1 对抗验证 26 confirmed [0H/16M/10L] 已全修，待 pass-2 复验；收敛轨迹见 §15）|
 | **目标版本** | **v0.3+**（**不触动 v0.2.1 冻结规范**：§1–§94、56 关键字、110 决议不变；本 RFC 解决 §82 line 3204 / §B line 3494「Constraint / 契约证明的实现深度……实现层待定 v0.3+ 是否集成 SMT」这一**工程实现层遗留**——决议为：v0.3 集成**窄 decidable 片段**（本 RFC），SMT 仍留 opt-in side-car [RFC 0004](./0004-smt-sidecar.md)）|
 | **日期** | 2026-07-28 |
-| **承接** | [`docs/research/ai-friendliness-2026-07.md`](../research/ai-friendliness-2026-07.md) §3 Tier 2（line 41「窄而 decidable 的 refinement 层（nullness/bounds/capacity），Med 风险 / 杠杆高，**仅 decidable 片段，不做任意算术**；Flux 式 ~0% 标注推断」）+ §1 line 16（DAFNYCOMP 3.69%）+ §2 line 20-28（停止规则黄金）+ §4 #1 line 50（排除全 dependent）+ §4 #4 line 53（跨函数契约机械传播 = 核心设计指令）+ §6 line 78（核心论点「窄而 decidable 的 refinement 层」）；[RFC 0002](./0002-contracts.md) §6 line 125/128（备料不传播：`ensures`/`old()` 结构化进 `.ailmeta` 为传播备料）+ §9 line 158（规范化 AST 备选 A 推迟 Tier 3）+ §10#4 line 143（`invariant` v0.4 推迟）+ §10#7 line 173（trait 契约传播 v0.4）；[RFC 0004](./0004-smt-sidecar.md) line 14（Tier 2「未启动」——本 RFC 启动之）+ line 16-22（冻结缝隙 §15.4 line 546「完整 refinement 证明不在 v0.2（§83 #3）」+ §82 #3 SMT 工程层）+ line 36（跨函数传播 = DAFNYCOMP gap-closer）；[RFC 0008](./0008-diagnostics-taskhandle.md) line 151（`AIL5001 contract-requires-static-reject` **预留码**，激活条件正是「Tier 2 decidable refinement」——本 RFC 即其激活者）+ line 153（`AIL7003 index-out-of-bounds` 运行期 panic，Tier 2 bounds 精炼可静态证其不可达）|
+| **承接** | [`docs/research/ai-friendliness-2026-07.md`](../research/ai-friendliness-2026-07.md) §3 Tier 2（line 41「窄而 decidable 的 refinement 层（nullness/bounds/capacity），Med 风险 / 杠杆高，**仅 decidable 片段，不做任意算术**；Flux 式 ~0% 标注推断」）+ §1 line 16（DAFNYCOMP 3.69%）+ §2 line 20-28（停止规则黄金）+ §4 #1 line 50（排除全 dependent）+ §4 #4 line 53（跨函数契约机械传播 = 核心设计指令）+ §6 line 78（核心论点「窄而 decidable 的 refinement 层」）；[RFC 0002](./0002-contracts.md) §6 line 125/128（备料不传播：`ensures`/`old()` 结构化进 `.ailmeta` 为传播备料）+ §9 line 158（规范化 AST 备选 A 推迟 Tier 3）+ §7#4 line 143（`invariant` 不引入，v0.4 推迟）+ §10#7 line 173（trait 契约传播 v0.4）；[RFC 0004](./0004-smt-sidecar.md) line 14（Tier 2「未启动」——本 RFC 启动之）+ line 16-22（冻结缝隙 §15.4 line 546「完整 refinement 证明不在 v0.2（§83 #3）」+ §82 #3 SMT 工程层）+ line 36（跨函数传播 = DAFNYCOMP gap-closer）；[RFC 0008](./0008-diagnostics-taskhandle.md) line 151（`AIL5001 contract-requires-static-reject` **预留码**，激活条件正是「Tier 2 decidable refinement」——本 RFC 即其激活者）+ line 153（`AIL7003 index-out-of-bounds` 运行期 panic，Tier 2 bounds 精炼可静态证其不可达）|
 
 ---
 
@@ -15,7 +15,7 @@
 
 | Tier | 表达力 | 形式 | AILang 载体 | 判定手段 | 状态 |
 |---|---|---|---|---|---|
-| **1a doctest**（RFC 0001） | exists（具体实例） | `///` 可运行块 | DocComment | 执行 | Accepted |
+| **1a doctest**（RFC 0001） | exists（具体实例） | `///` 可运行块 | DocComment | 执行 | Draft v6 |
 | **1c 契约**（RFC 0002） | for-all（运行期前后置断言） | `requires`/`ensures` 块 | 契约块 | 运行期断言 | Draft v8 |
 | **1b PBT**（RFC 0003） | for-all（经验量化属性） | `test` + generator | `test` + `std.testing` | 经验检查（N 输入） | Draft v5 |
 | **2 窄 decidable refinement（本 RFC）** | **flow-sensitive 事实（编译期 narrowing）** | **复用 `constraint` + 流敏感环境** | **ail-checker 内分析** | **抽象解释 + 谓词抽象 + 有界不动点（syntactic，非 SMT）** | **Draft v1（本 RFC 启动）** |
@@ -23,7 +23,7 @@
 
 前三层把「意图」结构化进 `.ailmeta`（`examples[]`/`contracts`/`properties[]`），Tier 3 在 opt-in 外部求解器上做逻辑证明——**但 v0.2.1 → v0.3 的核心编译器自身，对 refinement/narrowing 事实是「盲」的**：`if x.is_some() { /* 此处 x 已知非空 */ }` 块内、`if i < arr.length() { /* 此处 i 已知在界 */ }` 块内，编译器**不维护任何流敏感事实**，所有安全保证退化为运行期 panic（`IndexOutOfBounds` AIL7003、`ConstraintViolation` AIL7004）。
 
-**Tier 2 填补的精确位置**：在核心编译器（ail-checker，§73 typecheck 阶段）内引入一个**总是开启（always-on）的、decidable 的、syntactic 的**流敏感 refinement 分析层——它把 `constraint`（§15.4）/`requires`/`ensures`（§20）/控制流窄化（`if let`/`match`/比较分支）综合成**每个程序点的 refinement 事实**，用于：
+**Tier 2 填补的精确位置**：在核心编译器（ail-checker，§73 typecheck 阶段）内引入一个**总是开启（always-on）的、decidable 的、syntactic 的**流敏感 refinement 分析层——它把 `constraint`（§15.4）/`requires`/`ensures`（§20）/控制流窄化（`if`/`while` 条件、`match` 臂、比较分支、早返——§5.2 逐项）综合成**每个程序点的 refinement 事实**，用于：
 
 1. **静态消除特定 panic 路径**——如 bounds 精炼证 `i < arr.length()` 时，`arr[i]` 的 `IndexOutOfBounds`（AIL7003）运行期检查路径被证**不可达**（编译器可 elide 或保留作 defense-in-depth，§6.2 政策）。
 2. **激活 RFC 0008 预留码**——`AIL5001 contract-requires-static-reject`（line 151，激活条件即「Tier 2 decidable refinement」）使**静态可证伪的 `requires` 在编译期拒收**（区别于运行期违约 AIL7008）；`AIL5002 constraint-bound-check`（编译期约束 bound 检查）获流敏感增强。
@@ -93,7 +93,7 @@ Tier 2 的 refinement 谓词**完全复用** §15.4 line 548 / §92 #4 line 3387
 - **禁** `old()` / 副作用 / IO（`old()` 属 `ensures`，§92 #4 line 3387）；
 - 谓词须 `pure`（§19）。
 
-**本 RFC 不扩展谓词语言**——`ensures`/`requires` 用同一谓词语言（§20）。Tier 2 只**消费**这些谓词做流敏感分析，**不**引入新谓词构造。这保证「零新语法」边界（§2 #1/#2）并维持与 §92 #4 冻结一致。
+**本 RFC 不新增谓词语法（token / 算子）**——`requires`/`ensures` 复用 §20 既有契约表达式。注意 §92 #4 line 3387 冻结的约束谓词语言区分两态：`requires` 与 Γ 内 refinement 谓词 = **当前态**（`value` + pure bool、**禁** `old()`）；`ensures` = **前后态**（可含 `old()` 快照）。Tier 2 **消费**二者——Γ 内流敏感分析用当前态谓词；`ensures` 中的 `old(arg)` 经 §8.3 规则 1 代入实参传播（decidable 子集，非 Tier 3 专属）。`value` 在 `ensures` 中的**返回值绑定**语义是 v0.3 对 §92 #4 `value` 的语义扩展（不增 token / 不增产生式，见 §8.2 注）。Tier 2 **不**引入新谓词构造——这保证「零新语法」边界（§2 #1/#2）并维持与 §92 #4 冻结一致。
 
 ### 4.2 可判定算术片段（the decidable arithmetic fragment）
 
@@ -111,13 +111,13 @@ refinement 谓词经如下**限制**后落入可判定片段（**片段外**一�
 | **`pure fn` 调用**（可折叠/可摘要） | ✅ 有条件 | 仅当可 decidable 摘要（§4.3）；否则降级 |
 | **非线性算术**：`value * value`、`x * y`（双变量） | ❌ | 降级为运行期断言 |
 | **量词** `forall`/`exists` | ❌（v0.2.1 无此语法） | n/a |
-| **`old()`** | ❌（§92 #4 禁，属 ensures） | Tier 2 不处理 `ensures` 的 `old()`（那是 Tier 3 传播域） |
+| **`old()`** | ❌（**不在 Γ 内 refinement 谓词语言**——§92 #4 line 3387：`value`+pure bool、禁 `old()`） | Γ 内 refinement 谓词禁 `old()`；但 `ensures` 契约中的 `old(arg)` **经 §8.3 规则 1 在 inter-procedural 传播时代入实参处理**（Tier 2 decidable 子集，非 Tier 3 专属）。即「谓词语言禁 `old()`」≠「Tier 2 不碰 `ensures` 的 `old()`」 |
 | **数组元素内容** `arr[i]` 的值（i 非编译期常量） | ❌ | 降级（内容推理留 Tier 3） |
 | **浮点算术** | ❌ | 降级（IEEE 754 非线性、NaN 不可 decidable narrowing，§90 #2） |
 
 **判定算法**（syntactic，**非 SMT**）：
 
-1. **抽象解释**（interval / 符号区间域）：每个程序点对每个变量维护一个抽象值（如 `i ∈ [0, arr.length())`）。
+1. **抽象解释**（interval / 符号区间域）：每个程序点对每个变量维护一个抽象值（如 `requires x >= 0` 入口确立 `x ∈ [0, +∞)`，§5.1）。
 2. **谓词抽象**（predicate abstraction）：把 refinement 谓词集 `P = {p_1, …, p_n}` 作为基，每个程序点的抽象状态 = `P` 中谓词的真值组合（`2^n` 格，但 `n` 受 §4.5 有界）。
 3. **有界不动点**（bounded fixpoint）：沿 CFG 迭代直到不动点，**有界**迭代次数（§4.5 给出常数上限），**保证终止**。
 
@@ -147,12 +147,12 @@ refinement 谓词经如下**限制**后落入可判定片段（**片段外**一�
 
 | 资源 | 上限（v0.3 首版，可调） | 超限行为 |
 |---|---|---|
-| **每函数谓词数** `n` | ≤ 16（谓词抽象 `2^n` 格规模） | 超 → 降级（只保留优先级最高的 n 个谓词，§6 排序） |
+| **每函数谓词数** `n` | ≤ 16（谓词抽象 `2^n` 格规模） | 超 → 降级：保留 n 个谓词，**确定性选取**——同目标按源码静态出现序、跨目标按 nullness > bounds > capacity、tie-break 源码出现序（§6.5） |
 | **不动点迭代轮数** `k` | ≤ 4·|CFG_nodes|（CFG 节点数的常数倍） | 超 → 降级（该函数退化为运行期断言） |
-| **每函数分析预算** | O(V·E) 线性于函数大小 | 超 → 降级 |
+| **每函数分析预算** | O(V·E)，多项式于函数大小（V=变量数、E=CFG 边数，均随函数大小 `|fn|` 线性增长；最坏 O(`|fn|`²)） | 超 → 降级 |
 | **跨函数传播深度** | ≤ 3（caller→callee→callee2→callee3，§8） | 超 → 截断（深处 callee 的 ensures 不传播，保守） |
 
-**定理（非形式）**：上述常数上限保证 Tier 2 分析对任意输入函数**必然终止**，且总时间 O(k·V·E·2^n) —— 对固定常数 `k`、`n`，这是**线性于函数大小**。停止规则 #1（超多项式）**数学上不触发**（§11）。
+**定理（非形式）**：上述上限保证 Tier 2 分析对任意输入函数**必然终止**。总时间 O(k·V·E·2^n)，其中 `k` ≤ 4·`|CFG|` = O(`|fn|`)、`V` = O(`|fn|`)、`E` = O(`|fn|`)、`n` ≤ 16（故 `2^n` = O(1)）⇒ **O(`|fn|`³)，多项式（立方）于函数大小**（非「线性」；SSA 每边 O(1) 摊还可达 O(`|fn|`²)）。停止规则 #1（超多项式）**数学上不触发**（§11）——多项式仍在停止线内。
 
 ---
 
@@ -170,8 +170,8 @@ Tier 2 在 ail-checker 内维护一个**流敏感、路径敏感**的 refinement
 
 - **函数入口**：`Γ₀` = 形参的 `requires`（§20）+ 形参类型的 `constraint`（§15.4）——若 `requires x >= 0`，则入口 `x ∈ [0, +∞)`。
 - **赋值 `let y = e`**：`Γ[y]` = `e` 的抽象求值结果（从 `Γ` 当前状态算）；若 `y: Age`（constraint 类型），叠加 `constraint` fact。
-- **分支汇合**（join）：`Γ_join` = `Γ_then ⊓ Γ_else`（抽象域交，保守取两者都成立的事实）。
-- **函数出口**：`Γ_exit` 须蕴含 `ensures`（否则若可静态证伪 → AIL5001 Error，§9.1）。
+- **分支汇合**（join）：`Γ` 为乘积域，按分量分治——`Γ_join` 的 **interval 分量取 ⊔（凸包/join，over-approximation 保 soundness）**、**predicate holding-set 分量取 ∩（交集，仅保留两分支均成立的谓词）**。（区间分量**不可**用 ⊓/交：两分支区间不交时交为 ⊥ 会误判合流点不可达、丢失 soundness；谓词分量用交是保守取共同事实。）
+- **函数出口**：`Γ_exit` 须蕴含 `ensures`（否则若可静态证伪 → AIL5004 `contract-ensures-static-reject` Error，§9.1）。
 
 ### 5.2 路径敏感窄化（path-sensitive narrowing）
 
@@ -210,7 +210,7 @@ AILang 的「nullness」载体是 `Optional<T>`（§15 lang item，§86 #5），
 Tier 2 与 §74 borrow checker 同属 ail-checker 的分析 pass，但：
 
 - **共享**：CFG、SSA/支配树（ borrow checker 已建）。
-- **不依赖**：Tier 2 **不**需要完整生命周期分析（Phase 3 才有，§82 #1）。Phase 1 所有权子集（move/UAM）阶段，Tier 2 可**部分**启用（仅 intra-procedural 窄化，§14）；完整 inter-procedural 传播（§8）待 Phase 3。
+- **不依赖**：Tier 2 **不**需要完整生命周期分析（Phase 3 才有，§82 #1）。**Phase 1 所有权子集（move/UAM）阶段 Tier 2 不启用**（无 ail-checker，§14）；**Phase 2 ail-checker 落地后** Tier 2 部分启用（仅 intra-procedural 窄化）；完整 inter-procedural 传播（§8）待 Phase 3。
 - **顺序**：refinement 分析在 borrow check **之后**（borrow 信息可辅助 refinement，如「此处 `borrow self` 只读 → `self.size` 不变」），但**不强依赖**——borrow check 失败时 refinement 分析仍可独立跑（产出额外诊断）。
 
 ---
@@ -233,11 +233,11 @@ Tier 2 与 §74 borrow checker 同属 ail-checker 的分析 pass，但：
 
 | 语法 | refinement fact | 消除的 panic |
 |---|---|---|
-| `if i < arr.length() { arr[i] }` 块内 | `i ∈ [0, arr.length())` | `IndexOutOfBounds`（AIL7003）路径证不可达 |
+| `if i < arr.length() { arr[i] }` 块内 | `i ∈ [_, arr.length())`（**仅上界**；signed `int` 下界未知，§5.2） | `IndexOutOfBounds`（AIL7003）路径**未**单独证不可达——须 `i >= 0` 前提（`uint`/`requires i >= 0`/循环不变式）联合方证 |
 | `requires 0 <= idx && idx < arr.length()` | 入口 `idx` 在界 | 函数体内 `arr[idx]` 安全 |
-| `for i in 0..arr.length() { arr[i] }`（§21 range） | 循环不变式 `0 <= i < arr.length()`（range 语义派生） | 循环体内索引安全 |
+| `while i < arr.length() { arr[i]; i = i + 1 }`（§16 `while`；v0.2.1 `for` **无 range 语法** §27） | 循环不变式 `0 <= i < arr.length()`（须 `requires i >= 0` 或 `i: uint` 确立下界 + 循环体维持） | 循环体内索引安全（signed `int` 须显式 `i >= 0` 前提） |
 
-**容器**：`Array<T, N>`（§15.9 const 泛型，长度编译期已知 `N`）/`List<T>`（§15，`length()` 方法）/`string`（§15，`length()` 字节数）。索引类型须整型（§15.1）；浮点索引不在片段（§4.2 ❌）。
+**容器**：`Array<T, N>`（§15.9 const 泛型，长度编译期已知 `N`）/`List<T>`（§15，`length()` 方法）/`string`（§15，`length()` 字节数）。索引类型须整型（§15.1）；浮点索引不在片段（§4.2 ❌）。**signed `int` 下界提醒**：`i < arr.length()` 仅确立上界，下界 `i >= 0` 须由 `uint` 类型、`requires i >= 0` 或循环不变式另行确立——否则负索引的 `IndexOutOfBounds` 路径**未**证不可达（§5.2、§6.2 表）。
 
 **panic elision 政策**（defense-in-depth，保守默认）：
 
@@ -251,10 +251,10 @@ Tier 2 与 §74 borrow checker 同属 ail-checker 的分析 pass，但：
 
 | 语法 | refinement fact | 消除的 panic / 阻塞 |
 |---|---|---|
-| `if !ch.is_empty() { ch.receive() }` 块内 | `ch` 非空 | 非阻塞 `receive` 不阻塞（若 `receive` 在空通道阻塞，窄化保证非空→非阻塞） |
-| 有界通道 `Channel<T, cap>`（若有 cap 参数） | `cap` 已知 | 发送方「通道满」语义可静态推理 |
+| `if ch.try_receive().is_some() { … }` 块内（`try_receive()->Optional<T>`，§21.4） | `try_receive` **结果值**非 None（nullness fact，同 §6.1） | **不**消除通道阻塞——`receive()` 仍可能阻塞（capacity 目标弱，见诚实声明） |
+| 有界通道容量内省（若 std 引入 `is_empty`/`length`/`capacity`） | 容量已知 | 「通道满/空」语义可静态推理 |
 
-**v0.2.1 `channel` 现状**：`channel` 是保留关键字（§9 line 391「v0.2 通道经 `Channel<T>` 类型构造，关键字预留以备未来声明式语法，当前无独立产生式 §27」）。故 capacity 目标在 v0.3 的**实际可达域** = `Channel<T>` 类型上的方法（`is_empty`/`length`/`receive`/`send`）——这些是 `Channel` 的方法（v0.2.1 既有，§21.4），Tier 2 消费。
+**v0.2.1 `Channel<T>` 现状**（§21.4）：`channel` 是保留关键字（§9 line 391「v0.2 通道经 `Channel<T>` 类型构造，关键字预留以备未来声明式语法，当前无独立产生式 §27」）；`Channel<T>` v0.2.1 方法集 = **`send`/`receive`/`try_receive`/`close`**（§21.4）——**无** `is_empty`/`length` 容量内省方法。故 v0.3 首版 capacity 窄化**仅能**基于 `try_receive()->Optional<T>` 的结果 nullness（同 §6.1 引理），**不能**对通道本身做「非空/非满」容量推理（缺内省方法）。完整 capacity 内省须 v0.3.1+ std 扩展——属 std 库范畴，**非本 RFC 可决定**，Tier 2 仅消费 std 提供的内省方法。
 
 > **诚实声明**：capacity 目标在 v0.3 的杠杆**弱于** nullness/bounds（通道语义涉及并发、`Channel` 完整方法集 v0.2.1 尚在成熟中，§21.4）。本 RFC 把 capacity 列为**第三目标、最低优先级**，v0.3 首版可仅实现 nullness + bounds（§14 phasing），capacity 推迟 v0.3.1+。这是「诚实边界」先例（[RFC 0004](./0004-smt-sidecar.md) line 170「全覆盖 = 架构全覆盖，非所有函数可验证」）。
 
@@ -266,10 +266,22 @@ Tier 2 认识的「引理方法」（refinement 语义已知、可窄化的方�
 |---|---|---|
 | `is_some()` / `is_none()` | `Optional<T>` | nullness 互斥对 |
 | `is_ok()` / `is_err()` | `Result<T,E>` | 结果互斥对 |
-| `length()` / `is_empty()` | `List<T>`/`Array<T,N>`/`string`/`Channel<T>` | bounds/capacity |
+| `length()` / `is_empty()` | `List<T>`/`string`（§15，v0.2.1 既有） | bounds |
+| `Array<T,N>` 长度 | `Array<T,N>`（§15.9） | const `N` 编译期常量（**非方法**，§7.4——直接作 bounds 字面量 `i < N`） |
+| `Channel<T>` | — | v0.2.1 无容量内省方法（§6.3）；capacity 窄化待 v0.3.1+ std 扩展 |
 | `match` 解构（`Some`/`None`/`Ok`/`Err`） | `Optional`/`Result` | variant 窄化 |
 
 **白名单外方法**（用户自定义方法、非上述 std 方法）→ 默认**不**进 refinement（除非是 `pure fn` 且可摘要，§4.3）。白名单可随 std 成熟扩展（v0.3.1+），但**不**允许用户自定义 refinement 方法（那需新语法，违 §2 #1）。
+
+### 6.5 谓词级确定性排序（§4.5 降级 tie-break）
+
+当某函数的 refinement 谓词数 `n` 超 §4.5 上限（16）须降级时，保留哪 n 个谓词**必须确定性**。对齐 RFC 0007 §2 line 34「不能免费确定的须显式登记为 unspecified」MUST——但谓词选取**可免费确定**，故定义为如下全序、**非**留 unspecified：
+
+1. **跨目标优先级**：nullness > bounds > capacity（与 §6.1/§6.2/§6.3 目标优先级一致）；
+2. **同目标内**：按谓词在源码中的**静态出现序**（先出现先保留）；
+3. **tie-break**：同一目标同一出现位点的多谓词，按所涉变量的源码声明序。
+
+该全序**跨编译、跨机器一致**（纯静态、不依赖 §21 work-stealing 调度序），保证降级决策确定（§10.3）。被丢弃谓词所涉 refinement 事实退化为运行期断言（§4.4）。
 
 ---
 
@@ -300,7 +312,7 @@ Tier 2 认识的「引理方法」（refinement 语义已知、可窄化的方�
 - **不**做「类型依赖值」（dependent type `Vec(n)` 把 n 编进类型）——那是全 dependent，停止线外。
 - **只**做「分析依赖值」（refinement 环境 `Γ` 记录值的事实，类型不变）——decidable，停止线内。
 
-`Array<T, N>`（§15.9）的 `N` 是 **const 泛型参数**（编译期常量，§27 line 3277），**非** dependent type（N 是类型参数非值依赖）。Tier 2 用 `N` 作 bounds（`i < N`）是 const 折叠，非 dependent narrowing。
+`Array<T, N>`（§15.9）的 `N` 是 **const 泛型参数**（编译期常量，§86 #3 line 3277），**非** dependent type（N 是类型参数非值依赖）。Tier 2 用 `N` 作 bounds（`i < N`）是 const 折叠，非 dependent narrowing。
 
 ---
 
@@ -314,7 +326,9 @@ Tier 2 兑现此指令的 **decidable 子集**（全集由 [RFC 0004](./0004-smt
 
 ### 8.2 intra-procedural 面：`ensures` → 出口 refinement fact
 
-函数 `f` 的 `ensures`（§20）在函数出口确立一个 refinement fact。Tier 2 在 `f` 体内做 intra-procedural 分析时，**验证** `Γ_exit` 蕴含 `ensures`（§5.1）；若可静态证伪 → AIL5001（§9.1）。
+函数 `f` 的 `ensures`（§20）在函数出口确立一个 refinement fact。Tier 2 在 `f` 体内做 intra-procedural 分析时，**验证** `Γ_exit` 蕴含 `ensures`（§5.1）；若可静态证伪 → AIL5004 `contract-ensures-static-reject`（§9.1，与 `requires` 静态拒收的 AIL5001 对称）。
+
+> **`value` 在 `ensures` 中的语义（v0.3 扩展 §92 #4）**：本 RFC 的 `ensures` 示例（如 `ensures value == 2 * old(x)`）假定 `value` 为**函数返回值的魔法只读绑定**——这是 v0.3 契约语义对 §92 #4 line 3387 `value` 绑定（冻结定义为「constraint 谓词语言中被约束的值」）的**语义扩展**（扩到 `ensures` 块：`value` = 返回值）。**不增关键字、不增文法产生式**（`value` 非 56 关键字 §9、仅扩魔法绑定语义到 `ensures`）。若 v0.3 契约 Tier 1c（[RFC 0002](./0002-contracts.md)）Implemented 阶段采用不同返回值绑定约定（如显式 `return`/`result` 绑定），本 RFC 示例与 §8.3 规则 2 须同步调整——属实现期同步、非设计冲突。
 
 ```ail
 pure fn double(x: int) -> int
@@ -341,7 +355,7 @@ fn use_double(y: int) -> int {
 **传播规则**（decidable，无 SMT）：
 
 1. callee `f` 的 `ensures` 表达式中的 `old(arg)` → caller 侧对应**实参**；
-2. `ensures` 中的 `value`（返回值绑定）→ caller 侧**接收变量**（`z`）；
+2. `ensures` 中的 `value`（**返回值绑定**，§8.2 注）→ caller 侧**接收变量**（`z`）；
 3. 代入后得到 caller `Γ` 的新 fact（须落入 §4.2 可判定片段，否则该 `ensures` 不传播——降级）。
 
 ### 8.4 传播边界（与 RFC 0002 §6 / §10 协调）
@@ -376,11 +390,15 @@ fn use_double(y: int) -> int {
 |---|---|---|---|
 | `AIL5001 contract-requires-static-reject` | 151 | 预留（不触发） | **激活**：Tier 2 静态证伪 `requires` 时编译期 Error（如调用点实参已知违反 `requires x >= 0`） |
 | `AIL5002 constraint-bound-check` | 151 | 已有（编译期字面量检查 §15.4 line 546） | **增强**：从字面量扩展到流敏感变量/表达式（Tier 2 narrowing 提供） |
+| **`AIL5004 contract-ensures-static-reject`（本 RFC 提议新增）** | — | 未登记 | **提议新增**：与 AIL5001 对称——Tier 2 静态证伪 `ensures`（函数体必违反 postcondition）时编译期 Error（如 `fn f() ensures value > 0 { return -1 }`）。与运行期 `ensures` 违约 AIL7009（§20）互补（AIL5004=编译期静态证伪拒收 / AIL7009=运行期实际违约，对称于 AIL5001/AIL7008）。须在 [RFC 0008](./0008-diagnostics-taskhandle.md) Implemented 阶段登记此码（§10.4 协调）。 |
 | `AIL7003 index-out-of-bounds` | 153 | 运行期 panic | 运行期 panic（保留），但 Tier 2 证在界时发 `Note`（§6.2） |
 | `AIL7004 constraint-violation-runtime` | 153 | 运行期 panic（`T(expr)` 构造违约 §15.4） | 不变（Tier 2 不改运行期行为，仅静态证明不触发） |
 | `AIL7008 contract-requires-violation-runtime` | 153 | 运行期 panic（§20 `requires` 运行期违约） | 不变（与 AIL5001 互补：AIL5001=编译期静态证伪拒收、AIL7008=运行期实际违约） |
+| `AIL7009 contract-ensures-violation-runtime` | 153 | 运行期 panic（§20 `ensures` 运行期违约） | 不变（与 AIL5004 互补：AIL5004=编译期静态证伪拒收、AIL7009=运行期实际违约） |
 
 > **AIL5001 与 AIL7008 的精确区分**（RFC 0008 line 151 已埋的伏笔）：`requires` 违约有两种检出——(a) **编译期静态可证伪**（Tier 2 证明调用必违反 `requires`）→ AIL5001 Error，编译失败；(b) **运行期实际违约**（Tier 2 证不出，保留运行期断言，运行时真的违反）→ AIL7008 panic。Tier 2 使 (a) 成为可能，**不**取代 (b)。这正是 RFC 0008 预留 AIL5001 的设计意图。
+>
+> **AIL5004 与 AIL7009 的精确区分**（对称设计）：`ensures` 违约亦有两种检出——(a) **编译期静态可证伪**（Tier 2 证明函数体必违反 `ensures`）→ AIL5004 Error，编译失败；(b) **运行期实际违约**（Tier 2 证不出，运行时真的违反）→ AIL7009 panic。与 AIL5001/AIL7008 对称。
 
 ### 9.2 panic-path elision 与诊断
 
@@ -407,10 +425,11 @@ Tier 2 产出的诊断经 RFC 0008 `Diagnostic` 协议（5 级 severity + `Diagn
 
 - `AIL5001`：severity `Error`，`suggestion` = 机器可应用补丁（如「调用点实参违反 `requires`，建议加 guard 或修正实参」）。
 - `AIL5002`：severity `Error`（编译期约束 bound 违反）。
+- `AIL5004`：severity `Error`（`ensures` 静态证伪编译期拒收），`suggestion` = 机器可应用补丁（如「函数体违反 `ensures`，建议修正返回逻辑或放松 `ensures`」）。
 - bounds/nullness `Note`：severity `Note`（`--explain-refinement` 显示）。
 - 降级 `Hint`：severity `Hint`（`--explain-refinement` 显示「refinement inconclusive」）。
 
-`DiagnosticCode` slug 跨版本稳定（RFC 0008 §5）——Tier 2 复用 RFC 0008 已登记的 `contract-requires-static-reject`/`constraint-bound-check` slug，**不新增 slug**。
+`DiagnosticCode` slug 跨版本稳定（RFC 0008 §5）——Tier 2 主要复用 RFC 0008 已登记的 `contract-requires-static-reject`（requires 静态拒收）/`constraint-bound-check` slug；**提议新增一个 slug** `contract-ensures-static-reject`（AIL5004，与 `contract-requires-static-reject` 对称——见 §9.1），须在 [RFC 0008](./0008-diagnostics-taskhandle.md) Implemented 阶段登记（§10.4 协调）。除此之外不新增 slug。
 
 ---
 
@@ -422,7 +441,7 @@ Tier 2 产出的诊断经 RFC 0008 `Diagnostic` 协议（5 级 severity + `Diagn
 |---|---|---|
 | §6 line 125/128（备料不传播） | `ensures`/`old()` 结构化进 `.ailmeta` | Tier 2 **消费**这批数据做 decidable 传播（§8.4）——兑现「备料」承诺的 decidable 子集 |
 | §9 line 158（alt A 规范化 AST 推迟 Tier 3） | 契约表达式 = 原始字符串 | Tier 2 **解析**这些字符串为内部 refinement AST（编译器内部，不进 `.ailmeta`）；规范化 AST 表示留 Tier 3（与本 RFC §9.3「无新字段」一致） |
-| §10#4 line 143（`invariant` v0.4 推迟） | struct 不变式 | **本 RFC 不引入 `invariant`**。struct 字段间的 refinement（如 `struct { lo, hi }` 的 `lo <= hi`）在 v0.3 **不**支持（需 `invariant` 语法，v0.4）。Tier 2 v0.3 仅支持**单变量** refinement（nullness/bounds/capacity 单变量 fact）。**显式覆盖**：若实现者认为 struct 不变式可不经 `invariant` 语法实现，须先回此 RFC 升级（不可擅自扩 v0.3 范围）。 |
+| §7#4 line 143（`invariant` 不引入，v0.4 推迟） | struct 不变式 | **本 RFC 不引入 `invariant`**。struct 字段间的 refinement（如 `struct { lo, hi }` 的 `lo <= hi`）在 v0.3 **不**支持（需 `invariant` 语法，v0.4）。Tier 2 v0.3 仅支持**单变量** refinement（nullness/bounds/capacity 单变量 fact）。**显式覆盖**：若实现者认为 struct 不变式可不经 `invariant` 语法实现，须先回此 RFC 升级（不可擅自扩 v0.3 范围）。 |
 | §10#7 line 173（trait 契约传播 v0.4） | trait/interface 方法 `ensures` | Tier 2 inter-procedural 传播 v0.3 **不覆盖** trait dyn 派发（§8.4）——与 RFC 0002 §10#7 同期 v0.4 |
 | §10#3 line 169（契约→PBT 推导） | `ensures`→PBT 属性 | 正交：RFC 0003（PBT）经验检查 `ensures`、Tier 2 静态证 decidable 子集——同源 `ensures`、不同消费者（经验 vs decidable 静态） |
 
@@ -445,16 +464,16 @@ RFC 0007 把 Map 迭代序等标为「显式 unspecified」、求值序「define
 
 ### 10.4 RFC 0008（诊断 + 错误码 + TaskHandle）
 
-- **激活预留码**（§9.1）：AIL5001/AIL5002。
+- **激活预留码**（§9.1）：AIL5001（requires 静态拒收）/AIL5002；**提议新增** AIL5004（ensures 静态拒收，须 RFC 0008 Implemented 阶段登记）。
 - **诊断协议**（§9.4）：经 RFC 0008 `Diagnostic` 5 级 severity + suggestion。
 - **panic 码不变**（§9.1）：AIL7003/7004/7008 运行期行为不变，Tier 2 仅静态证明不触发。
-- **RFC 0008 line 151 交叉引用修正**：RFC 0008 原文「激活须待 [RFC 0002](./0002-contracts.md) Tier 2 decidable refinement」——此处「RFC 0002」为**Tier 1c 契约 RFC**，而「Tier 2 decidable refinement」是**本 RFC 0010**。本 RFC 明确：**RFC 0008 AIL5001 的激活者 = RFC 0010**（非 RFC 0002）。建议 RFC 0008 Implemented 阶段把该交叉引用从「RFC 0002 Tier 2」更正为「RFC 0010 Tier 2」（属 RFC 0008 文本订正，非语义变更）。
+- **RFC 0008 line 151 交叉引用修正**：RFC 0008 原文「激活须待 [RFC 0002](./0002-contracts.md) Tier 2 decidable refinement」——此处「RFC 0002」为**Tier 1c 契约 RFC**，而「Tier 2 decidable refinement」是**本 RFC 0010**。本 RFC 明确：**RFC 0008 AIL5001 的激活者 = RFC 0010**（非 RFC 0002）。建议 RFC 0008 Implemented 阶段把该交叉引用从「RFC 0002 Tier 2」更正为「RFC 0010 Tier 2」**并登记 AIL5004 `contract-ensures-static-reject`**（§9.1 提议新增码，与 AIL5001 对称）（属 RFC 0008 文本订正 + 码表扩充，非 Tier 2 语义变更）。
 
 ### 10.5 RFC 0005（规范治理 / RFC2119）
 
-- Tier 2 的 normative 断言（「shall 维护 refinement 环境」「shall 在片段外降级」）用 RFC 0005 §6 RFC2119 关键词（MUST/SHALL/MAY）。
+- Tier 2 的 normative 断言（「shall 维护 refinement 环境」「shall 在片段外降级」）用 RFC 0005 §4 RFC2119 关键词（MUST/SHALL/MAY，中文映射：必须/不得/应/可以）。
 - Tier 2 的行为四分法（RFC 0005 §6）：refinement 证成 = defined 行为；降级 = defined 行为（保守放弃）；**无 undefined/unspecified**（确定性，§10.3）。
-- build profile（RFC 0005 §6）：`--unchecked`（elide 已证检查）+ `--explain-refinement`（显示诊断）为 build profile 配置项。
+- **`--unchecked` / `--explain-refinement` 为独立 CLI flag，与 build profile（[RFC 0005](./0005-spec-governance.md) §7 / [RFC 0007](./0007-determinism-batch.md) §9）正交——不进 `ail.toml [profile.*]`**（RFC 0007 §9 把 profile schema 锁定为 `opt-level`/`overflow-checks` 等键、边界检查无条件；`--unchecked` 是 per-invocation CLI 开关，**不**修改 profile schema、**不**与「边界检查无条件」冲突——它仅在 Tier 2 已 decidable 证安全时 elide 对应运行期检查，是优化非语义变更）。
 
 ### 10.6 RFC 0006（形式化层 + 名字解析）
 
@@ -470,7 +489,7 @@ RFC 0007 把 Map 迭代序等标为「显式 unspecified」、求值序「define
 
 | 停止规则 | Tier 2 是否触发 | 论证 |
 |---|---|---|
-| **#1 验证时间超多项式** | **否** | §4.5 有界性：每函数 O(k·V·E·2^n)，常数 k、n 有界 → 线性于函数大小。多项式内。 |
+| **#1 验证时间超多项式** | **否** | §4.5 有界性：每函数 O(k·V·E·2^n)，k=O(`|fn|`)、V=O(`|fn|`)、E=O(`|fn|`)、n≤16 ⇒ O(`|fn|`³)，**多项式（立方）于函数大小**——多项式仍在停止线内。 |
 | **#2 依赖启发式 solver（SMT 漂移）** | **否** | §4.2 判定 = 抽象解释 + 谓词抽象 + 有界不动点，**纯 syntactic**，无 solver 调用、无「unknown」、无启发式。降级（§4.4）是确定的保守放弃，非启发式猜测。 |
 | **#3 标注:代码 > 1:1** | **否** | §2 #4 Flux 式 ~0% 标注：控制流窄化**自动**派生（用户无须写 refinement 注解）；用户既有的 `constraint`/`requires`/`ensures`（v0.2.1 已有）被免费提升。**零新增标注负担**。 |
 
@@ -508,7 +527,7 @@ RFC 0007 把 Map 迭代序等标为「显式 unspecified」、求值序「define
 6. **不**默认 elide 运行期检查（§6.2 defense-in-depth）——elide 是 `--unchecked` opt-in。
 7. **不**处理浮点 refinement（§4.2 ❌，IEEE 754 非线性 + NaN）。
 8. **不**处理数组元素内容推理（`arr[i]` 的值，i 非常量）——留 Tier 3。
-9. **不**在 Phase 1 所有权子集阶段启用（§14）——待 ail-checker 成熟（Phase 3）。
+9. **不**在 Phase 1 所有权子集阶段启用（§14）——Phase 2 ail-checker 落地后部分启用、Phase 3 完整启用。
 10. **不**引入 `invariant` 关键字（§10.1 协调 RFC 0002 §10#4，v0.4）。
 11. **不**覆盖 trait/interface dyn 派发调用的 inter-procedural 传播（§8.4，v0.4）。
 
@@ -523,7 +542,7 @@ RFC 0007 把 Map 迭代序等标为「显式 unspecified」、求值序「define
 - **Phase 3**：完整 borrow checker（含生命周期分析，§82 #1）。**Tier 2 完整启用**：inter-procedural `ensures` 传播（§8）、AIL5001 激活（§9.1）。
 - **Phase 4+**：capacity 完整（§6.3）、struct invariant（v0.4，§12 #2）、trait 传播（v0.4，§12 #3）。
 
-**v0.3 首版交付**（Phase 2 末/Phase 3 初）：nullness + bounds intra-procedural + decidable fragment（§4）+ 降级策略（§4.4）+ RFC 0008 AIL5001/AIL5002 激活（§9.1）。inter-procedural 传播与 capacity 可推迟 v0.3.1+。
+**v0.3 首版交付**（Phase 2 末/Phase 3 初）：nullness + bounds intra-procedural + decidable fragment（§4）+ 降级策略（§4.4）+ RFC 0008 AIL5001（requires 静态拒收）/AIL5002 激活 + 提议 AIL5004（ensures 静态拒收，§9.1）。inter-procedural 传播与 capacity 可推迟 v0.3.1+。
 
 ---
 
@@ -531,7 +550,8 @@ RFC 0007 把 Map 迭代序等标为「显式 unspecified」、求值序「define
 
 | 版本 | 对抗验证结果 | 修复 |
 |---|---|---|
-| **Draft v1（本版）** | 待验证 | — |
+| **Draft v1** | pass-1（`wf_3fc54115`）：26 confirmed [0H/16M/10L] | —（首跑基线，7 维度对抗验证） |
+| **Draft v2（本版）** | 待 pass-2 验证 | pass-1 全部 26 confirmed 修毕（归并为 15 类缺陷）：①§4.5/§11 复杂度「线性」→「多项式 O(`|fn|`³)」（k=O(`|fn|`) 非固定常数）；②§7.4 `§27 line 3277`→`§86 #3 line 3277`；③§4.1/§4.2 `old()` 判定（谓词语言禁 vs ensures 经 §8.3 代入，非 Tier 3 传播域）；④§5.1 join interval 分量 ⊔ 凸包 / predicate 分量 ∩（非统称 ⊓）；⑤§4.5+§6.5 谓词级确定性排序 tie-break；⑥§5.4/§13#9 Phase 1→Phase 2 启用；⑦§6.2 range→while + signed int 下界诚实；⑧§6.3/§6.4 Channel 去 `is_empty`/`length`（v0.2.1 仅 send/receive/try_receive/close）；⑨§1/§10.1/§16 `§10#4`→`§7#4 line 143`；⑩§10.5 `--unchecked` 独立 CLI flag（非 build profile）+ §6→§7/§4；⑪§1 去 `if let`；⑫§1 RFC 0001 `Accepted`→`Draft v6`；⑬§5.1/§8.2/§9.1/§9.4 新增 AIL5004 `contract-ensures-static-reject`（ensures 静态证伪，对称 AIL5001、互补 AIL7009）；⑭§8.2 `value` 在 ensures 中=返回值绑定（v0.3 扩展 §92 #4）；⑮§9.1 补 AIL7009 行（requires/ensures 对称完备） |
 
 > 常设循环（[ailang-ai-friendliness-research](../../research) 治理）：fix all → commit → rerun FRESH（禁 resumeFromRunId）→ repeat until 0H/0M/0L。收敛后按 [RFC 0005](./0005-spec-governance.md) §9 line 173 采纳标准推进 Draft→Accepted。
 
@@ -548,7 +568,7 @@ RFC 0007 把 Map 迭代序等标为「显式 unspecified」、求值序「define
 | §5 carrier | §15（lang item §86 #5）；§16（match）；§20；§74；§82 #1 |
 | §6 三目标 | §15.9（Array const 泛型）；§21.4（Channel）；§9 line 391（channel 关键字）；RFC 0008 line 153（AIL7003） |
 | §7 subtyping | §86 #9 line 3283；RFC 0004 line 36；研究 §4 #1 line 50 |
-| §8 ensures↔constraint 桥 | §20；§92 #4 line 3387；RFC 0002 §6 line 125/128 / §9 line 158 / §10#4 line 143 / §10#7 line 173；RFC 0004 §5 line 157 |
+| §8 ensures↔constraint 桥 | §20；§92 #4 line 3387；RFC 0002 §6 line 125/128 / §9 line 158 / §7#4 line 143 / §10#7 line 173；RFC 0004 §5 line 157 |
 | §9 用户可见表面 | RFC 0008 line 151（AIL5001）/153（AIL7003/7004/7008）；RFC 0002 §2.3（schema rider）；研究 §6④ |
 | §10 跨 RFC 边界 | RFC 0002/0004/0005/0006/0007/0008（逐节见 §10.1–10.6） |
 | §11 停止规则 | 研究 §2 line 20-28；RFC 0004 §2 #1 |
