@@ -43,3 +43,19 @@ codegen-units = 256
 # release 默认即 debug=0（无 debuginfo），显式锁死。
 debug = 0
 incremental = false
+
+# test：cargo test 编译。默认继承 dev；显式锁定与 dev 一致的内存/磁盘约束，
+# 防止将来改 dev 时 test 意外偏离。保留 line-tables-only 行号（测试失败 backtrace 够用）。
+[profile.test]
+debug = "line-tables-only"
+codegen-units = 256
+incremental = false
+
+# bench：cargo bench 编译。默认继承 release；显式锁定低内存/磁盘（不 LTO、拆碎、无 debuginfo）。
+# 注：strip 会剥 bench 二进制符号——若日后需 perf（dtrace/instruments）分析，临时改 strip=false。
+[profile.bench]
+strip = "symbols"
+lto = false
+codegen-units = 256
+debug = 0
+incremental = false
