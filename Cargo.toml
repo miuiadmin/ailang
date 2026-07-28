@@ -18,3 +18,28 @@ rust-version = "1.95"
 repository = "https://github.com/miuiadmin/ailang"
 
 # 依赖方向强制（§68 line 2747）：ailc → lexer → ast；循环依赖在编译期被 Cargo 挡掉。
+
+# ─── 编译期内存最小化（针对 rustc 进程峰值内存，非 ailc 运行期）─────────
+# 设计取舍：内存优先于编译速度（jobs=1 见 .cargo/config.toml）。
+[profile.dev]
+# full debuginfo（默认）→ 最小行号表：rustc 持有的符号/类型表大幅缩小，单进程峰值下降；
+# 仍保留 panic backtrace 所需行号。ailc 日常开发不需变量级调试器信息。
+debug = "line-tables-only"
+# 默认 16 → 拆到最碎：每个 codegen unit 越小，rustc 单次驻留内存越低；
+# dev opt-level=0 无优化质量损失，对调试无影响。
+codegen-units = 256
+# 增量编译需 rustc 维护额外依赖图 → 额外内存。关掉更省内存，
+# 亦与全局 ~/.cargo/config.toml [build]incremental=false（sccache 策略）对齐，此处锁死项目级。
+incremental = false
+
+# release：内存与磁盘双重最小化（牺牲 ailc 运行时性能 + 二进制符号）。
+[profile.release]
+# 剥掉符号表 → 最终 ailc 二进制最小（磁盘收益最大）；代价：release 产物无 backtrace 符号。
+strip = "symbols"
+# 不做 LTO：LTO 保留全程序中间 IR 做跨 crate 优化，显著增内存与 target 占用。
+lto = false
+# 同 dev，拆到最碎：降 rustc 单进程内存（代价：运行时优化质量下降）。
+codegen-units = 256
+# release 默认即 debug=0（无 debuginfo），显式锁死。
+debug = 0
+incremental = false

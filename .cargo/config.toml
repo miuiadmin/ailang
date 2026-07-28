@@ -1,0 +1,14 @@
+# 项目级 Cargo 配置 —— 编译期内存最小化
+#
+# 优先级：项目级 > 用户级（~/.cargo/config.toml）。
+# Cargo 对 config 做分层合并：项目级未出现的 key 保留全局值，故全局三项
+# （sccache rustc-wrapper / 共享 target-dir / incremental=false）继续生效，
+# 此处只加 jobs 这一个内存关键项。
+
+[build]
+# 默认 = CPU 核数（本机 12）。每个并行 job = 一个独立 rustc 进程 → 内存 ×12。
+# 设 1 = 串行编译，一次只跑一个 rustc，峰值内存砍到最低。
+# 代价：编译总时间变长（不再并行）。这是降内存的第一杠杆，配合 Cargo.toml
+# 的 codegen-units=256 / debug=line-tables-only 共同把 rustc 峰值压到地板。
+# 想临时放开（多核快编）：`cargo build -j 4` 或 `CARGO_BUILD_JOBS=4 cargo build`。
+jobs = 1
