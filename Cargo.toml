@@ -20,42 +20,48 @@ repository = "https://github.com/miuiadmin/ailang"
 # 依赖方向强制（§68 line 2747）：ailc → lexer → ast；循环依赖在编译期被 Cargo 挡掉。
 
 # ─── 编译期内存最小化（针对 rustc 进程峰值内存，非 ailc 运行期）─────────
-# 设计取舍：内存优先于编译速度（jobs=1 见 .cargo/config.toml）。
+# 设计取舍：内存优先于编译速度，取向「极致降内存」（防 cargo test 整机 OOM 重启）。
+# 杠杆（降内存从大到小）：
+#   1. jobs=1（.cargo/config.toml）—— crate 间串行，砍默认 ~CPU 核数 个并发 rustc 进程。
+#   2. codegen-units=1 —— 单 crate 内单 codegen unit 串行，无并行 LLVM 上下文，峰值最低。
+#   3. debug=0 —— 完全无 debuginfo（连行号表都不生成），缩 rustc 持有的符号/类型/行号表。
+#   4. panic=abort —— 不生成 unwind 表，降内存/磁盘（代价：panic 直接 abort，失栈展开语义）。
+#   5. incremental=false + lto=false + strip —— 不维护增量图 / 不做跨 crate LTO / 剥符号。
+# ⚠️ codegen-units 大（16/256）= 拆多份并行 codegen，内存随并行度暴涨，与目标相反——
+#    曾误设 256 导致 cargo test OOM 重启，已改 1。
+# ⚠️ test profile 的 panic 被 cargo 强制 unwind（libtest 要 catch panic 收集结果），无法 abort；
+#    cargo test 的内存靠 debug=0 + codegen-units=1 降。
 [profile.dev]
-# full debuginfo（默认）→ 最小行号表：rustc 持有的符号/类型表大幅缩小，单进程峰值下降；
-# 仍保留 panic backtrace 所需行号。ailc 日常开发不需变量级调试器信息。
-debug = "line-tables-only"
-# 默认 16 → 拆到最碎：每个 codegen unit 越小，rustc 单次驻留内存越低；
-# dev opt-level=0 无优化质量损失，对调试无影响。
-codegen-units = 256
-# 增量编译需 rustc 维护额外依赖图 → 额外内存。关掉更省内存，
-# 亦与全局 ~/.cargo/config.toml [build]incremental=false（sccache 策略）对齐，此处锁死项目级。
-incremental = false
-
-# release：内存与磁盘双重最小化（牺牲 ailc 运行时性能 + 二进制符号）。
-[profile.release]
-# 剥掉符号表 → 最终 ailc 二进制最小（磁盘收益最大）；代价：release 产物无 backtrace 符号。
-strip = "symbols"
-# 不做 LTO：LTO 保留全程序中间 IR 做跨 crate 优化，显著增内存与 target 占用。
-lto = false
-# 同 dev，拆到最碎：降 rustc 单进程内存（代价：运行时优化质量下降）。
-codegen-units = 256
-# release 默认即 debug=0（无 debuginfo），显式锁死。
+# 完全无 debuginfo：内存最低；代价——panic backtrace 无行号（极端取舍，需行号临时改 line-tables-only）。
 debug = 0
+codegen-units = 1
+panic = "abort"
 incremental = false
 
-# test：cargo test 编译。默认继承 dev；显式锁定与 dev 一致的内存/磁盘约束，
-# 防止将来改 dev 时 test 意外偏离。保留 line-tables-only 行号（测试失败 backtrace 够用）。
+# release：内存与磁盘双重最小化（牺牲 ailc 运行时性能 + 二进制符号 + unwind）。
+[profile.release]
+strip = "symbols"
+lto = false
+codegen-units = 1
+debug = 0
+panic = "abort"
+incremental = false
+
+# test：cargo test 编译。panic 被 cargo 强制 unwind（libtest 硬要求 catch panic 收集结果，无法 abort），
+# 此处显式 panic="unwind" 明示意；内存靠 debug=0 + codegen-units=1 降。
+# debug=0：测试失败 backtrace 无行号（需行号临时改 line-tables-only）。
 [profile.test]
-debug = "line-tables-only"
-codegen-units = 256
+debug = 0
+codegen-units = 1
+panic = "unwind"
 incremental = false
 
-# bench：cargo bench 编译。默认继承 release；显式锁定低内存/磁盘（不 LTO、拆碎、无 debuginfo）。
+# bench：cargo bench 编译。默认继承 release；显式锁定（不 LTO、单 unit、无 debuginfo、abort）。
 # 注：strip 会剥 bench 二进制符号——若日后需 perf（dtrace/instruments）分析，临时改 strip=false。
 [profile.bench]
 strip = "symbols"
 lto = false
-codegen-units = 256
+codegen-units = 1
 debug = 0
+panic = "abort"
 incremental = false
