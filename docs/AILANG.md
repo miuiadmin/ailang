@@ -3203,6 +3203,7 @@ AILang IR → `program.ailmeta`（JSON，`serde`）。确定性输出（字段�
 2. **可选分号的换行/续行规则边界用例**：二元运算符行尾、`return` 表达式跨行等——需 Parser 实现时以测试集敲定。
 3. **Constraint / 契约证明的实现深度**：语言层已分级锁定（§83 #3，v0.2 仅断言）；实现层待定 v0.3+ 是否集成 SMT。
 4. **`async/task/spawn/channel/select` 的 codegen 与运行时**：模型已指定（§83 #8，M:N work-stealing）；状态机 + executor 实现后置 Phase 3–4。
+5. **内存管理优化策略（已定，2026-08-02）**：实现层**不引入**架构性内存优化——不做 Perceus 式全局 reuse analysis（last-use 原地复用）、不引入追踪/分代 GC（违 §18.4 无追踪 GC）、不退化为全局 RC（违 §18.3 move 语义）。理由：① borrow checker + 单一所有者已使 move 资源零运行时开销，RC 仅用于 COW 值类型（§18.4），reuse 收益面窄；② `borrow`/`borrow_mut` 不逃逸（§18.5）结构上排除多数 reuse 场景（builder 存借用、自引用），收益空间再压缩；③ 复杂静态分析降低内存行为可预测性，悖 AI 友好性主卖点（`.ailmeta` 一等公民）。**接受的顺带优化**（Lifetime Analyzer §74.2 副产品，不单独立项）：逃逸分析→栈分配（局部 move 对象不逃逸即栈分配）、COW `rc == 1` 静态消除（编译期证独占则省运行时克隆检查）。**留口**：v1+ benchmark 证明 COW 类型工作负载为真瓶颈时，可另起 RFC 评估**局部、可选** reuse（仅 COW 临时值），数据驱动而非对标驱动。原则：**benchmark 驱动，非"他语言已做"驱动**。=> 体现在 §18 / §74.2。
 
 <a id="part-v"></a>
 # Part V · 决议记录
@@ -3495,6 +3496,7 @@ v0.2.1 SPEC 收敛后复核各模块先前的「待对齐」，结论：
 4. **`async/task/spawn/channel/select` 的 codegen 与运行时**：模型已指定（§83 #8，M:N work-stealing）；状态机 + executor 实现后置 Phase 3–4。
 5. **`parallel for` 跨迭代 `Result<T,E>` 的自动合并策略**：部分失败如何归约（短路、收集 `List<E>`、或一律改显式 `parallel reduce`）——§87 #9 已锁表达式化与归约运算，但 Result 合并语义未定。
 6. **自动 `release` 与 `Resource` trait 的精确契约**（与 trait 默认实现的交互）。
+7. **内存管理优化策略（已定，2026-08-02）**：实现层**不引入**架构性内存优化——不做 Perceus 式全局 reuse analysis（last-use 原地复用）、不引入追踪/分代 GC（违 §18.4 无追踪 GC）、不退化为全局 RC（违 §18.3 move 语义）。理由：① borrow checker + 单一所有者已使 move 资源零运行时开销，RC 仅用于 COW 值类型（§18.4），reuse 收益面窄；② `borrow`/`borrow_mut` 不逃逸（§18.5）结构上排除多数 reuse 场景（builder 存借用、自引用），收益空间再压缩；③ 复杂静态分析降低内存行为可预测性，悖 AI 友好性主卖点（`.ailmeta` 一等公民）。**接受的顺带优化**（Lifetime Analyzer §74.2 副产品，不单独立项）：逃逸分析→栈分配（局部 move 对象不逃逸即栈分配）、COW `rc == 1` 静态消除（编译期证独占则省运行时克隆检查）。**留口**：v1+ benchmark 证明 COW 类型工作负载为真瓶颈时，可另起 RFC 评估**局部、可选** reuse（仅 COW 临时值），数据驱动而非对标驱动。原则：**benchmark 驱动，非"他语言已做"驱动**。=> 体现在 §18 / §74.2。
 
 ---
 
