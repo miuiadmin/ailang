@@ -362,10 +362,11 @@ pub enum StmtKind {
     Return(Option<Expr>),
     Throw(Expr),
     If(IfStmt),
+    For(ForStmt),
     While { cond: Expr, body: Block },
     Loop(Block),
-    // NOTE：§27 line 1515 的 `for` 与 line 1516 的 `parallel` 产生式未在 §27 展开
-    // （「见对应小节」）；本轮 parser A 不实现，待核对 §16/§87 后于轮 C 补 ForStmt/ParallelStmt。
+    // NOTE：§27 line 1516 的 `parallel` 产生式未在 §27 展开（「见对应小节」）；
+    // 待核对 §87 后于轮 C 补 ParallelStmt。`for` 已按 §16 line 681 落地（见 ForStmt）。
     Match(MatchStmt),
     Select(SelectStmt),
     Spawn(SpawnStmt),
@@ -409,6 +410,15 @@ pub struct IfStmt {
 pub enum ElseBranch {
     Block(Block),
     ElseIf(Box<IfStmt>),
+}
+
+// ─── for（§16 line 681：`for user in users { ... }`）──────────
+/// `for ident in expr block`。`in` 非 56 关键字（§9），按位置作 context word 识别。
+#[derive(Clone, Debug, PartialEq)]
+pub struct ForStmt {
+    pub binding: Ident,
+    pub iter: Expr,
+    pub body: Block,
 }
 
 // ─── match / arm / pattern（§27 line 1545-1550）──────────────

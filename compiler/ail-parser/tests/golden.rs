@@ -166,6 +166,34 @@ fn layout_prefix_ast() {
     assert_eq!(s.members.len(), 1);
 }
 
+#[test]
+fn for_in_statement() {
+    // §16 line 681：`for user in users { print(user) }`——`in` 按位置识别（非 56 关键字）。
+    let src = "package main\nfn f() {\n    for user in users { print(user) }\n}\n";
+    let tokens = tokenize(src);
+    let (module, d) = parse(&tokens);
+    assert!(d.is_empty(), "for loop must be clean: {d:?}");
+    let ItemKind::Fn(f) = &module.items[0].kind else {
+        panic!("expected fn");
+    };
+    let body = f.body.as_ref().expect("body");
+    assert_eq!(body.stmts.len(), 1);
+    let StmtKind::For(for_stmt) = &body.stmts[0].kind else {
+        panic!("expected for stmt");
+    };
+    assert_eq!(for_stmt.binding.name, "user");
+    assert!(matches!(for_stmt.iter.kind, ail_ast::ExprKind::Ident(_)));
+    assert_eq!(for_stmt.body.stmts.len(), 1);
+}
+
+#[test]
+fn for_missing_in_recovers() {
+    // 缺 `in` → ≥1 诊断但绝不 panic；迭代式照常解析并继续。
+    assert_recover("for_missing_in", "package main\nfn f() {\n    for user users { }\n}\n");
+    // 缺绑定名 → expect_ident 发诊断后仍可恢复。
+    assert_recover("for_missing_binding", "package main\nfn f() {\n    for in users { }\n}\n");
+}
+
 // ─── 错误恢复：绝不 panic，产 Diagnostic ──────────────────────────────
 
 #[test]

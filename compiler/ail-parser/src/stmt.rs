@@ -1,11 +1,13 @@
 //! Block 与 Stmt 解析（§27 line 1510/1511）。
 //!
-//! 本轮（parser A）实现核心控制流：let/var/return/throw/if/while/loop/unsafe/expr(+assign)。
-//! 复杂控制流（match/select/try_catch/spawn/cancel/for/parallel）的 AST 节点已定义（§72），
+//! 已实现核心控制流：let/var/return/throw/if/for/while/loop/unsafe/expr(+assign)。
+//! 复杂控制流（match/select/try_catch/spawn/cancel/parallel）的 AST 节点已定义（§72），
 //! 解析方法留待轮 C；本轮遇之发「待轮 C」诊断 + 平衡花括号恢复，绝不 panic（§69.3 line 2782）。
 
 use crate::Parser;
-use ail_ast::{AssignStmt, Block, ElseBranch, Expr, ExprKind, IfStmt, LetStmt, Stmt, StmtKind};
+use ail_ast::{
+    AssignStmt, Block, ElseBranch, Expr, ExprKind, ForStmt, IfStmt, LetStmt, Stmt, StmtKind,
+};
 use ail_lexer::TokenKind;
 
 impl<'a> Parser<'a> {
@@ -65,6 +67,8 @@ impl<'a> Parser<'a> {
             })
         } else if self.at(&TokenKind::KwIf) {
             StmtKind::If(self.parse_if())
+        } else if self.at(&TokenKind::KwFor) {
+            StmtKind::For(self.parse_for())
         } else if self.at(&TokenKind::KwWhile) {
             self.bump(); // while
             let cond = self.parse_expr_no_struct_init();
@@ -82,7 +86,6 @@ impl<'a> Parser<'a> {
                 | TokenKind::KwSelect
                 | TokenKind::KwSpawn
                 | TokenKind::KwCancel
-                | TokenKind::KwFor
                 | TokenKind::KwParallel
                 | TokenKind::KwTry
         ) {
@@ -141,6 +144,25 @@ impl<'a> Parser<'a> {
             cond,
             then,
             else_branch,
+        }
+    }
+
+    /// `for ident in expr block`（§16 line 681）。`in` 非 56 关键字（§9），按位置识别；
+    /// 迭代式同 if/while 条件：`{` 是循环体块，禁 struct-init 探测。
+    fn parse_for(&mut self) -> ForStmt {
+        self.expect(&TokenKind::KwFor, "'for'");
+        let binding = self.expect_ident();
+        if self.at_ident("in") {
+            self.bump();
+        } else {
+            self.error_here("expected 'in' after for binding");
+        }
+        let iter = self.parse_expr_no_struct_init();
+        let body = self.parse_block();
+        ForStmt {
+            binding,
+            iter,
+            body,
         }
     }
 
