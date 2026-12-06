@@ -1,12 +1,13 @@
 //! Block 与 Stmt 解析（§27 line 1510/1511）。
 //!
-//! 已实现核心控制流：let/var/return/throw/if/for/while/loop/unsafe/expr(+assign)。
-//! 复杂控制流（match/select/try_catch/spawn/cancel/parallel）的 AST 节点已定义（§72），
+//! 已实现核心控制流：let/var/return/throw/if/for/while/loop/match/unsafe/expr(+assign)。
+//! 复杂控制流（select/try_catch/spawn/cancel/parallel）的 AST 节点已定义（§72），
 //! 解析方法留待轮 C；本轮遇之发「待轮 C」诊断 + 平衡花括号恢复，绝不 panic（§69.3 line 2782）。
 
 use crate::Parser;
 use ail_ast::{
-    AssignStmt, Block, ElseBranch, Expr, ExprKind, ForStmt, IfStmt, LetStmt, Stmt, StmtKind,
+    Arm, ArmBody, AssignStmt, Block, ElseBranch, Expr, ExprKind, ForStmt, IfStmt, LetStmt,
+    MatchStmt, Pattern, PatternKind, Stmt, StmtKind,
 };
 use ail_lexer::TokenKind;
 
@@ -80,10 +81,11 @@ impl<'a> Parser<'a> {
         } else if self.at(&TokenKind::KwUnsafe) {
             self.bump(); // unsafe
             StmtKind::Unsafe(self.parse_block())
+        } else if self.at(&TokenKind::KwMatch) {
+            StmtKind::Match(self.parse_match())
         } else if matches!(
             self.peek().kind,
-            TokenKind::KwMatch
-                | TokenKind::KwSelect
+            TokenKind::KwSelect
                 | TokenKind::KwSpawn
                 | TokenKind::KwCancel
                 | TokenKind::KwParallel
@@ -163,6 +165,143 @@ impl<'a> Parser<'a> {
             binding,
             iter,
             body,
+        }
+    }
+
+    /// `match expr { arm* }`（§27 line 1545；arm 形见 §16）。scrutinee 用条件语境：
+    /// scrute 后的 `{` 是 arm 表而非 struct 字面量。arm 间以换行分隔，容忍多余逗号。
+    fn parse_match(&mut self) -> MatchStmt {
+        self.expect(&TokenKind::KwMatch, "'match'");
+        let scrutinee = self.parse_expr_no_struct_init();
+        self.expect(&TokenKind::LBrace, "'{' to open match arms");
+        let mut arms = Vec::new();
+        loop {
+            self.skip_blank_newlines();
+            if self.at(&TokenKind::RBrace) || self.at(&TokenKind::Eof) {
+                break;
+            }
+            let round_start = self.pos;
+            arms.push(self.parse_arm());
+            self.skip_blank_newlines();
+            self.eat(&TokenKind::Comma);
+            self.ensure_progress(round_start, "match arms");
+        }
+        self.expect(&TokenKind::RBrace, "'}' to close match");
+        MatchStmt { scrutinee, arms }
+    }
+
+    /// `pattern ":" arm_body`（§27 line 1547）。
+    fn parse_arm(&mut self) -> Arm {
+        let start = self.span_here();
+        let pat = self.parse_pattern();
+        self.expect(&TokenKind::Colon, "':' after match pattern");
+        self.skip_blank_newlines();
+        let body = self.parse_arm_body();
+        Arm {
+            span: self.span_from(start),
+            pat,
+            body,
+        }
+    }
+
+    /// `(ident ".")? ident | "_"`（§27 line 1549）。`_` 经词法即 Ident("_")，按名识别通配。
+    fn parse_pattern(&mut self) -> Pattern {
+        let start = self.span_here();
+        if self.at_ident("_") {
+            self.bump();
+            return Pattern {
+                span: self.span_from(start),
+                kind: PatternKind::Wild,
+            };
+        }
+        let mut path = vec![self.expect_ident()];
+        while self.eat(&TokenKind::Dot) {
+            path.push(self.expect_ident());
+        }
+        Pattern {
+            span: self.span_from(start),
+            kind: PatternKind::Path(path),
+        }
+    }
+
+    /// `"{" bind ("," bind)* "->" stmt+ "}" | block`（§27 line 1548）——两形同以 `{` 起头，
+    /// 用「箭头前是否仅 ident/逗号序列」lookahead 区分（`->` 非合法表达式算子，无歧义）。
+    fn parse_arm_body(&mut self) -> ArmBody {
+        if !self.at(&TokenKind::LBrace) {
+            self.error_here("expected '{' to start match arm body");
+            return ArmBody::Block(Block {
+                span: self.span_here(),
+                stmts: Vec::new(),
+            });
+        }
+        if !self.inline_binds_ahead() {
+            return ArmBody::Block(self.parse_block());
+        }
+        self.bump(); // {
+        self.skip_blank_newlines();
+        let mut binds = vec![self.expect_ident()];
+        self.skip_blank_newlines();
+        while self.eat(&TokenKind::Comma) {
+            self.skip_blank_newlines();
+            binds.push(self.expect_ident());
+            self.skip_blank_newlines();
+        }
+        self.expect(&TokenKind::Arrow, "'->' after arm binds");
+        let mut stmts = Vec::new();
+        loop {
+            self.skip_blank_newlines();
+            if self.at(&TokenKind::RBrace) || self.at(&TokenKind::Eof) {
+                break;
+            }
+            let round_start = self.pos;
+            match self.parse_stmt() {
+                Some(s) => {
+                    stmts.push(s);
+                    self.eat_stmt_terminator();
+                }
+                None => {
+                    self.error_here("expected statement");
+                    self.sync_to_stmt();
+                }
+            }
+            self.ensure_progress(round_start, "inline match arm body");
+        }
+        self.expect(&TokenKind::RBrace, "'}' to close arm body");
+        ArmBody::Inline { binds, stmts }
+    }
+
+    /// lookahead：当前 `{` 之后是否为 `bind ("," bind)* "->"`（忽略换行）。越界按 Eof 处理。
+    fn inline_binds_ahead(&self) -> bool {
+        let kind_at = |i: usize| {
+            let last = self.tokens.len() - 1;
+            &self.tokens[i.min(last)].kind
+        };
+        let mut i = self.pos + 1;
+        while matches!(kind_at(i), TokenKind::Newline) {
+            i += 1;
+        }
+        if !matches!(kind_at(i), TokenKind::Ident(_)) {
+            return false;
+        }
+        i += 1;
+        loop {
+            while matches!(kind_at(i), TokenKind::Newline) {
+                i += 1;
+            }
+            match kind_at(i) {
+                TokenKind::Arrow => return true,
+                TokenKind::Comma => {
+                    i += 1;
+                    while matches!(kind_at(i), TokenKind::Newline) {
+                        i += 1;
+                    }
+                    if !matches!(kind_at(i), TokenKind::Ident(_)) {
+                        return false;
+                    }
+                    i += 1;
+                }
+                _ => return false,
+            }
         }
     }
 

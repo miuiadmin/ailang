@@ -5,7 +5,7 @@
 //! 覆盖：checkpoint（§81）/ fn 完整 / stmt 核心 / expr Pratt 全集 / type 泛型+where / 错误恢复。
 //! 复杂控制流（match/select/try_catch/spawn/cancel/for/parallel）留待轮 C。
 
-use ail_ast::{ItemKind, StmtKind};
+use ail_ast::{ArmBody, ItemKind, PatternKind, StmtKind};
 use ail_lexer::tokenize;
 use ail_parser::parse;
 
@@ -192,6 +192,75 @@ fn for_missing_in_recovers() {
     assert_recover("for_missing_in", "package main\nfn f() {\n    for user users { }\n}\n");
     // 缺绑定名 → expect_ident 发诊断后仍可恢复。
     assert_recover("for_missing_binding", "package main\nfn f() {\n    for in users { }\n}\n");
+}
+
+#[test]
+fn match_arms_block_and_inline() {
+    // §16：无 payload arm（块体）+ 带 payload arm（`{ 绑定 -> stmt+ }`）双形。
+    // 回归点：scrutinee 后的 `{` 是 arm 表，不得被吞成 struct 字面量。
+    let src = "package main\nfn f() {\n    match status {\n        Active: { run() }\n        Disabled: { u -> print(u) }\n    }\n}\n";
+    let tokens = tokenize(src);
+    let (module, d) = parse(&tokens);
+    assert!(d.is_empty(), "match must be clean: {d:?}");
+    let ItemKind::Fn(f) = &module.items[0].kind else {
+        panic!("expected fn");
+    };
+    let body = f.body.as_ref().expect("body");
+    let StmtKind::Match(m) = &body.stmts[0].kind else {
+        panic!("expected match stmt");
+    };
+    assert_eq!(m.arms.len(), 2);
+    // arm 0：块体、路径 Active
+    let PatternKind::Path(p0) = &m.arms[0].pat.kind else {
+        panic!("expected path pattern");
+    };
+    assert_eq!(p0.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), vec!["Active"]);
+    let ArmBody::Block(b0) = &m.arms[0].body else {
+        panic!("expected block arm body");
+    };
+    assert_eq!(b0.stmts.len(), 1);
+    // arm 1：内联绑定 u + 1 条语句
+    let (binds, stmts) = match &m.arms[1].body {
+        ArmBody::Inline { binds, stmts } => (binds, stmts),
+        _ => panic!("expected inline arm body"),
+    };
+    assert_eq!(binds.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), vec!["u"]);
+    assert_eq!(stmts.len(), 1);
+}
+
+#[test]
+fn match_multi_bind_path_and_wild() {
+    // §16：多 payload 绑定 `l, r ->`、多段路径模式 `Expr.Add`、通配 `_`。
+    let src = "package main\nfn f() {\n    match e {\n        Expr.Add: { l, r -> print(l); print(r) }\n        _: { print(\"else\") }\n    }\n}\n";
+    let tokens = tokenize(src);
+    let (module, d) = parse(&tokens);
+    assert!(d.is_empty(), "multi-bind match must be clean: {d:?}");
+    let ItemKind::Fn(f) = &module.items[0].kind else {
+        panic!("expected fn");
+    };
+    let StmtKind::Match(m) = &f.body.as_ref().expect("body").stmts[0].kind else {
+        panic!("expected match stmt");
+    };
+    assert_eq!(m.arms.len(), 2);
+    let PatternKind::Path(p) = &m.arms[0].pat.kind else {
+        panic!("expected path pattern");
+    };
+    assert_eq!(p.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), vec!["Expr", "Add"]);
+    match &m.arms[0].body {
+        ArmBody::Inline { binds, stmts } => {
+            assert_eq!(binds.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), vec!["l", "r"]);
+            assert_eq!(stmts.len(), 2);
+        }
+        _ => panic!("expected inline arm body"),
+    }
+    assert!(matches!(m.arms[1].pat.kind, PatternKind::Wild));
+}
+
+#[test]
+fn match_error_recovery() {
+    // 坏 pattern / 缺 arm body → ≥1 诊断、绝不 panic、不吞后续顶层 item。
+    assert_recover("match_bad_pattern", "package main\nfn f() {\n    match x {\n        1: { }\n    }\n}\n");
+    assert_recover("match_missing_brace", "package main\nfn f() {\n    match x\n}\n");
 }
 
 // ─── 错误恢复：绝不 panic，产 Diagnostic ──────────────────────────────
