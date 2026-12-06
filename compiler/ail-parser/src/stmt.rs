@@ -1,13 +1,13 @@
 //! Block 与 Stmt 解析（§27 line 1510/1511）。
 //!
-//! 已实现核心控制流：let/var/return/throw/if/for/while/loop/match/unsafe/expr(+assign)。
-//! 复杂控制流（select/try_catch/spawn/cancel/parallel）的 AST 节点已定义（§72），
+//! 已实现核心控制流：let/var/return/throw/if/for/while/loop/match/try_catch/unsafe/expr(+assign)。
+//! 复杂控制流（select/spawn/cancel/parallel）的 AST 节点已定义（§72），
 //! 解析方法留待轮 C；本轮遇之发「待轮 C」诊断 + 平衡花括号恢复，绝不 panic（§69.3 line 2782）。
 
 use crate::Parser;
 use ail_ast::{
     Arm, ArmBody, AssignStmt, Block, ElseBranch, Expr, ExprKind, ForStmt, IfStmt, LetStmt,
-    MatchStmt, Pattern, PatternKind, Stmt, StmtKind,
+    MatchStmt, Pattern, PatternKind, Stmt, StmtKind, TryCatchStmt,
 };
 use ail_lexer::TokenKind;
 
@@ -83,13 +83,15 @@ impl<'a> Parser<'a> {
             StmtKind::Unsafe(self.parse_block())
         } else if self.at(&TokenKind::KwMatch) {
             StmtKind::Match(self.parse_match())
+        } else if self.at(&TokenKind::KwTry) && self.peek_n(1).kind == TokenKind::LBrace {
+            // §27 line 1517/1546：`try {` → 局部捕获形；`try` 后非 `{` → unary 传播算符（走 expr 语句）。
+            StmtKind::TryCatch(self.parse_try_catch())
         } else if matches!(
             self.peek().kind,
             TokenKind::KwSelect
                 | TokenKind::KwSpawn
                 | TokenKind::KwCancel
                 | TokenKind::KwParallel
-                | TokenKind::KwTry
         ) {
             // 复杂控制流——AST 节点已定义，解析留待轮 C
             return Some(self.skip_round_c_stmt());
@@ -174,6 +176,24 @@ impl<'a> Parser<'a> {
         self.expect(&TokenKind::KwMatch, "'match'");
         let scrutinee = self.parse_expr_no_struct_init();
         self.expect(&TokenKind::LBrace, "'{' to open match arms");
+        let arms = self.parse_arm_list("match arms");
+        MatchStmt { scrutinee, arms }
+    }
+
+    /// `try block "catch" "{" arm* "}"`（§27 line 1546；§89 #1 局部捕获）。
+    /// 判别在 [`Self::parse_stmt`]：`try` 后跟 `{` 才进此形，否则 `try expr` 走 unary 传播算符。
+    fn parse_try_catch(&mut self) -> TryCatchStmt {
+        self.expect(&TokenKind::KwTry, "'try'");
+        let body = self.parse_block();
+        self.skip_blank_newlines();
+        self.expect(&TokenKind::KwCatch, "'catch' after try block");
+        self.expect(&TokenKind::LBrace, "'{' to open catch arms");
+        let catch_arms = self.parse_arm_list("catch arms");
+        TryCatchStmt { body, catch_arms }
+    }
+
+    /// `arm*` + 收尾 `}`——match 与 catch 共用（§27 line 1545/1546 同 arm 产生式）。
+    fn parse_arm_list(&mut self, context: &str) -> Vec<Arm> {
         let mut arms = Vec::new();
         loop {
             self.skip_blank_newlines();
@@ -184,10 +204,10 @@ impl<'a> Parser<'a> {
             arms.push(self.parse_arm());
             self.skip_blank_newlines();
             self.eat(&TokenKind::Comma);
-            self.ensure_progress(round_start, "match arms");
+            self.ensure_progress(round_start, context);
         }
-        self.expect(&TokenKind::RBrace, "'}' to close match");
-        MatchStmt { scrutinee, arms }
+        self.expect(&TokenKind::RBrace, "'}' to close arm list");
+        arms
     }
 
     /// `pattern ":" arm_body`（§27 line 1547）。

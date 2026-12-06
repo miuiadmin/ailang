@@ -263,6 +263,57 @@ fn match_error_recovery() {
     assert_recover("match_missing_brace", "package main\nfn f() {\n    match x\n}\n");
 }
 
+#[test]
+fn try_catch_local_capture() {
+    // §27 line 1546 / §89 #1：`try { } catch { arms }` 局部捕获；catch arm 复用 match arm 产生式。
+    let src = "package main\nfn f() {\n    try { risky() } catch {\n        Io: { e -> log(e) }\n        _: { print(\"other\") }\n    }\n}\n";
+    let tokens = tokenize(src);
+    let (module, d) = parse(&tokens);
+    assert!(d.is_empty(), "try/catch must be clean: {d:?}");
+    let ItemKind::Fn(f) = &module.items[0].kind else {
+        panic!("expected fn");
+    };
+    let StmtKind::TryCatch(tc) = &f.body.as_ref().expect("body").stmts[0].kind else {
+        panic!("expected try_catch stmt");
+    };
+    assert_eq!(tc.body.stmts.len(), 1);
+    assert_eq!(tc.catch_arms.len(), 2);
+    match &tc.catch_arms[0].body {
+        ArmBody::Inline { binds, stmts } => {
+            assert_eq!(binds.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), vec!["e"]);
+            assert_eq!(stmts.len(), 1);
+        }
+        _ => panic!("expected inline catch arm body"),
+    }
+    assert!(matches!(tc.catch_arms[1].pat.kind, PatternKind::Wild));
+}
+
+#[test]
+fn try_unary_not_capture() {
+    // §27 line 1517：`try` 后非 `{` → unary 传播算符（expr 语句），不得误进捕获形。
+    let src = "package main\nfn f() {\n    let x = try f()\n}\n";
+    let tokens = tokenize(src);
+    let (module, d) = parse(&tokens);
+    assert!(d.is_empty(), "unary try must be clean: {d:?}");
+    let ItemKind::Fn(f) = &module.items[0].kind else {
+        panic!("expected fn");
+    };
+    let StmtKind::Let(l) = &f.body.as_ref().expect("body").stmts[0].kind else {
+        panic!("expected let stmt");
+    };
+    assert!(matches!(
+        l.init.kind,
+        ail_ast::ExprKind::Unary { op: ail_ast::UnaryOp::Try, .. }
+    ));
+}
+
+#[test]
+fn try_catch_error_recovery() {
+    // 缺 catch 子句 / catch 后缺 `{` → ≥1 诊断、绝不 panic。
+    assert_recover("try_missing_catch", "package main\nfn f() {\n    try { risky() }\n}\n");
+    assert_recover("catch_missing_brace", "package main\nfn f() {\n    try { } catch x { }\n}\n");
+}
+
 // ─── 错误恢复：绝不 panic，产 Diagnostic ──────────────────────────────
 
 #[test]
