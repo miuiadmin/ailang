@@ -5,7 +5,7 @@
 //! 覆盖：checkpoint（§81）/ fn 完整 / stmt 核心 / expr Pratt 全集 / type 泛型+where / 错误恢复。
 //! 复杂控制流（match/select/try_catch/spawn/cancel/for/parallel）留待轮 C。
 
-use ail_ast::{ArmBody, ItemKind, PatternKind, StmtKind};
+use ail_ast::{ArmBody, ItemKind, PatternKind, SpawnKind, StmtKind};
 use ail_lexer::tokenize;
 use ail_parser::parse;
 
@@ -314,6 +314,57 @@ fn try_catch_error_recovery() {
     assert_recover("catch_missing_brace", "package main\nfn f() {\n    try { } catch x { }\n}\n");
 }
 
+#[test]
+fn spawn_and_cancel_statements() {
+    // §27 line 1516 / §87 #4/#5：spawn 三形（块/具名 task/actor）+ detached 修饰 + cancel。
+    let src = "package main\nfn f() {\n    spawn { work() }\n    spawn detached { work() }\n    spawn download()\n    spawn actor Counter(0)\n    cancel h\n}\n";
+    let tokens = tokenize(src);
+    let (module, d) = parse(&tokens);
+    assert!(d.is_empty(), "spawn/cancel must be clean: {d:?}");
+    let ItemKind::Fn(f) = &module.items[0].kind else {
+        panic!("expected fn");
+    };
+    let stmts = &f.body.as_ref().expect("body").stmts;
+    assert_eq!(stmts.len(), 5);
+    let StmtKind::Spawn(s0) = &stmts[0].kind else { panic!("expected spawn") };
+    assert!(!s0.detached);
+    assert!(matches!(s0.kind, SpawnKind::Block(_)));
+    let StmtKind::Spawn(s1) = &stmts[1].kind else { panic!("expected spawn") };
+    assert!(s1.detached);
+    assert!(matches!(s1.kind, SpawnKind::Block(_)));
+    let StmtKind::Spawn(s2) = &stmts[2].kind else { panic!("expected spawn") };
+    assert!(matches!(s2.kind, SpawnKind::Task(_)));
+    let StmtKind::Spawn(s3) = &stmts[3].kind else { panic!("expected spawn") };
+    assert!(matches!(s3.kind, SpawnKind::Actor(_)));
+    assert!(matches!(stmts[4].kind, StmtKind::Cancel(_)));
+}
+
+#[test]
+fn spawn_in_let_init() {
+    // §21.2 line 1076：`let h = spawn download()`——spawn 亦作表达式（ExprKind::Spawn）。
+    let src = "package main\nfn f() {\n    let h = spawn download()\n    let h2 = spawn actor Counter(0)\n}\n";
+    let tokens = tokenize(src);
+    let (module, d) = parse(&tokens);
+    assert!(d.is_empty(), "spawn in let init must be clean: {d:?}");
+    let ItemKind::Fn(f) = &module.items[0].kind else {
+        panic!("expected fn");
+    };
+    let stmts = &f.body.as_ref().expect("body").stmts;
+    let StmtKind::Let(l0) = &stmts[0].kind else { panic!("expected let") };
+    let ail_ast::ExprKind::Spawn(s0) = &l0.init.kind else { panic!("expected spawn expr") };
+    assert!(matches!(s0.kind, SpawnKind::Task(_)));
+    let StmtKind::Let(l1) = &stmts[1].kind else { panic!("expected let") };
+    let ail_ast::ExprKind::Spawn(s1) = &l1.init.kind else { panic!("expected spawn expr") };
+    assert!(matches!(s1.kind, SpawnKind::Actor(_)));
+}
+
+#[test]
+fn spawn_cancel_error_recovery() {
+    // spawn/cancel 缺操作数 → ≥1 诊断、绝不 panic。
+    assert_recover("spawn_bare", "package main\nfn f() {\n    spawn\n}\n");
+    assert_recover("cancel_bare", "package main\nfn f() {\n    cancel\n}\n");
+}
+
 // ─── 错误恢复：绝不 panic，产 Diagnostic ──────────────────────────────
 
 #[test]
@@ -333,7 +384,8 @@ fn error_recovery_truncated_expr() {
 
 #[test]
 fn round_c_deferred_emits_diagnostic() {
-    // match/spawn 等复杂控制流本轮降级为诊断（不 panic、不静默吞）。
-    assert_recover("match_round_c", "package main\nfn f() {\n    match x { A => 1 }\n}\n");
-    assert_recover("spawn_round_c", "package main\nfn f() {\n    spawn { }\n}\n");
+    // select/parallel 仍留轮 C：降级为诊断（不 panic、不静默吞）。
+    // 注：match/try_catch/spawn/cancel 已落地，不再属降级项——`spawn { }` 现应 0 诊断。
+    assert_recover("select_round_c", "package main\nfn f() {\n    select { }\n}\n");
+    assert_recover("parallel_round_c", "package main\nfn f() {\n    parallel for x in xs { }\n}\n");
 }

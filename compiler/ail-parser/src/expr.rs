@@ -246,7 +246,8 @@ impl<'a> Parser<'a> {
     }
 
     /// level 7：后缀（call / turbofish-call / index / member），左结合链。
-    fn parse_postfix(&mut self) -> Expr {
+    /// pub(crate)：`spawn`/`spawn actor` 的操作数按 §27 line 1516 取 postfix（不含二元算子）。
+    pub(crate) fn parse_postfix(&mut self) -> Expr {
         let start = self.span_here();
         let mut e = self.parse_primary();
         loop {
@@ -354,6 +355,14 @@ impl<'a> Parser<'a> {
             return Expr {
                 span: self.span_from(start),
                 kind: ExprKind::Literal(lit),
+            };
+        }
+        // `spawn ...` 作表达式（§21.2 line 1076：`let h = spawn download()`；stmt 位置另走 StmtKind::Spawn）。
+        if self.at(&TokenKind::KwSpawn) {
+            let stmt = self.parse_spawn();
+            return Expr {
+                span: self.span_from(start),
+                kind: ExprKind::Spawn(Box::new(stmt)),
             };
         }
         // `self` 接收者表达式（统一作 Ident("self")）。

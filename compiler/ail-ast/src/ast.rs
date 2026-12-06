@@ -485,9 +485,11 @@ pub struct SpawnStmt {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum SpawnKind {
-    /// `spawn actor Name(...)` / `spawn postfix`（§27 line 1516）。
+    /// `spawn postfix`——task 形（具名调用，返 TaskHandle，§87 #4）。
+    Task(Expr),
+    /// `spawn actor Name(...)`——Actor 形（返 ActorHandle，§87 #5）。
     Actor(Expr),
-    /// `spawn { }`（块形）。
+    /// `spawn { }`——匿名块形（返 TaskHandle，§87 #4）。
     Block(Block),
 }
 
@@ -513,6 +515,9 @@ pub enum ExprKind {
     Binary { op: BinOp, lhs: Box<Expr>, rhs: Box<Expr> },
     /// 赋值（§27 assign，语句级 expr；右结合）。
     Assign { op: AssignOp, target: Box<Expr>, value: Box<Expr> },
+    /// `spawn ...` 作表达式（§21.2 line 1076 `let h = spawn download()`；值类型 TaskHandle/ActorHandle）。
+    /// Box 断环：SpawnStmt → SpawnKind → Expr 会经 ExprKind::Spawn 成无穷大小递归。
+    Spawn(Box<SpawnStmt>),
     /// 调用；turbofish 非空时为 `f::<T>(args)`（§27 line 1529）。
     Call { callee: Box<Expr>, turbofish: Vec<TypeArg>, args: Vec<Expr> },
     Index { target: Box<Expr>, index: Box<Expr> },

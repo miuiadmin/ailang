@@ -1,13 +1,13 @@
 //! Block 与 Stmt 解析（§27 line 1510/1511）。
 //!
-//! 已实现核心控制流：let/var/return/throw/if/for/while/loop/match/try_catch/unsafe/expr(+assign)。
-//! 复杂控制流（select/spawn/cancel/parallel）的 AST 节点已定义（§72），
-//! 解析方法留待轮 C；本轮遇之发「待轮 C」诊断 + 平衡花括号恢复，绝不 panic（§69.3 line 2782）。
+//! 已实现核心控制流：let/var/return/throw/if/for/while/loop/match/try_catch/spawn/cancel/unsafe/expr(+assign)。
+//! 复杂控制流（select/parallel）的 AST 节点已定义（§72），解析方法留待轮 C；
+//! 遇之发「待轮 C」诊断 + 平衡花括号恢复，绝不 panic（§69.3 line 2782）。
 
 use crate::Parser;
 use ail_ast::{
     Arm, ArmBody, AssignStmt, Block, ElseBranch, Expr, ExprKind, ForStmt, IfStmt, LetStmt,
-    MatchStmt, Pattern, PatternKind, Stmt, StmtKind, TryCatchStmt,
+    MatchStmt, Pattern, PatternKind, SpawnKind, SpawnStmt, Stmt, StmtKind, TryCatchStmt,
 };
 use ail_lexer::TokenKind;
 
@@ -86,12 +86,14 @@ impl<'a> Parser<'a> {
         } else if self.at(&TokenKind::KwTry) && self.peek_n(1).kind == TokenKind::LBrace {
             // §27 line 1517/1546：`try {` → 局部捕获形；`try` 后非 `{` → unary 传播算符（走 expr 语句）。
             StmtKind::TryCatch(self.parse_try_catch())
+        } else if self.at(&TokenKind::KwSpawn) {
+            StmtKind::Spawn(self.parse_spawn())
+        } else if self.at(&TokenKind::KwCancel) {
+            self.bump(); // cancel
+            StmtKind::Cancel(self.parse_expr())
         } else if matches!(
             self.peek().kind,
-            TokenKind::KwSelect
-                | TokenKind::KwSpawn
-                | TokenKind::KwCancel
-                | TokenKind::KwParallel
+            TokenKind::KwSelect | TokenKind::KwParallel
         ) {
             // 复杂控制流——AST 节点已定义，解析留待轮 C
             return Some(self.skip_round_c_stmt());
@@ -323,6 +325,27 @@ impl<'a> Parser<'a> {
                 _ => return false,
             }
         }
+    }
+
+    /// `spawn ("detached")? "actor"? ( postfix | block )`（§27 line 1516；§87 #4/#5）。
+    /// `detached` 为 context word（§9）；三形 Task/Actor/Block 各返对应 Handle 类型（语义层查）。
+    pub(crate) fn parse_spawn(&mut self) -> SpawnStmt {
+        self.expect(&TokenKind::KwSpawn, "'spawn'");
+        let detached = if self.at_ident("detached") {
+            self.bump();
+            true
+        } else {
+            false
+        };
+        let kind = if self.at(&TokenKind::KwActor) {
+            self.bump(); // actor
+            SpawnKind::Actor(self.parse_postfix())
+        } else if self.at(&TokenKind::LBrace) {
+            SpawnKind::Block(self.parse_block())
+        } else {
+            SpawnKind::Task(self.parse_postfix())
+        };
+        SpawnStmt { detached, kind }
     }
 
     /// 当前 token 是否构成语句边界（Newline / `;` / `}` / Eof）——用于区分 `return;` 与 `return expr;`。
