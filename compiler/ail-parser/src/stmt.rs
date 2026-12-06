@@ -1,13 +1,13 @@
 //! Block 与 Stmt 解析（§27 line 1510/1511）。
 //!
-//! 已实现核心控制流：let/var/return/throw/if/for/while/loop/match/try_catch/spawn/cancel/unsafe/expr(+assign)。
-//! 复杂控制流（select/parallel）的 AST 节点已定义（§72），解析方法留待轮 C；
-//! 遇之发「待轮 C」诊断 + 平衡花括号恢复，绝不 panic（§69.3 line 2782）。
+//! 已实现：let/var/return/throw/if/for/while/loop/match/try_catch/spawn/cancel/select/unsafe/expr(+assign)。
+//! 余 parallel（§87 #9）留待轮 C：遇之发「待轮 C」诊断 + 平衡花括号恢复，绝不 panic（§69.3 line 2782）。
 
 use crate::Parser;
 use ail_ast::{
     Arm, ArmBody, AssignStmt, Block, ElseBranch, Expr, ExprKind, ForStmt, IfStmt, LetStmt,
-    MatchStmt, Pattern, PatternKind, SpawnKind, SpawnStmt, Stmt, StmtKind, TryCatchStmt,
+    MatchStmt, Pattern, PatternKind, SelCase, SelectEntry, SelectStmt, SpawnKind, SpawnStmt, Stmt,
+    StmtKind, TryCatchStmt,
 };
 use ail_lexer::TokenKind;
 
@@ -91,10 +91,9 @@ impl<'a> Parser<'a> {
         } else if self.at(&TokenKind::KwCancel) {
             self.bump(); // cancel
             StmtKind::Cancel(self.parse_expr())
-        } else if matches!(
-            self.peek().kind,
-            TokenKind::KwSelect | TokenKind::KwParallel
-        ) {
+        } else if self.at(&TokenKind::KwSelect) {
+            StmtKind::Select(self.parse_select())
+        } else if self.at(&TokenKind::KwParallel) {
             // 复杂控制流——AST 节点已定义，解析留待轮 C
             return Some(self.skip_round_c_stmt());
         } else {
@@ -346,6 +345,65 @@ impl<'a> Parser<'a> {
             SpawnKind::Task(self.parse_postfix())
         };
         SpawnStmt { detached, kind }
+    }
+
+    /// `select { (sel_arm | sel_special)* }`（§27 line 1551-1553；§87 #10）。
+    /// sel_arm：`await`? postfix 调用头 + arm_body（头按 Call 拆 callee/args，复用 match arm 体约定）；
+    /// sel_special：`default` arm_body / `timeout ( expr )` arm_body——default/timeout 为
+    /// select 内 context word（§9，词法产出 Ident）。
+    fn parse_select(&mut self) -> SelectStmt {
+        self.expect(&TokenKind::KwSelect, "'select'");
+        self.expect(&TokenKind::LBrace, "'{' to open select branches");
+        let mut entries = Vec::new();
+        loop {
+            self.skip_blank_newlines();
+            if self.at(&TokenKind::RBrace) || self.at(&TokenKind::Eof) {
+                break;
+            }
+            let round_start = self.pos;
+            if self.at_ident("default") {
+                self.bump(); // default
+                self.skip_blank_newlines();
+                entries.push(SelectEntry::Default(self.parse_arm_body()));
+            } else if self.at_ident("timeout") && self.peek_n(1).kind == TokenKind::LParen {
+                self.bump(); // timeout
+                self.expect(&TokenKind::LParen, "'(' after timeout");
+                self.skip_newlines();
+                let expr = self.parse_expr();
+                self.skip_newlines();
+                self.expect(&TokenKind::RParen, "')' after timeout duration");
+                self.skip_blank_newlines();
+                entries.push(SelectEntry::Timeout {
+                    expr,
+                    body: self.parse_arm_body(),
+                });
+            } else {
+                let is_await = self.eat(&TokenKind::KwAwait);
+                self.skip_blank_newlines();
+                let head = self.parse_postfix();
+                // §27 line 1552：分支头是 postfix 调用——拆出 callee/args 存 AST（非 Call 头容忍为 callee）。
+                let (callee, args) = match head {
+                    Expr {
+                        kind: ExprKind::Call { callee, args, .. },
+                        ..
+                    } => (*callee, args),
+                    other => (other, Vec::new()),
+                };
+                self.skip_blank_newlines();
+                let body = self.parse_arm_body();
+                entries.push(SelectEntry::Case(SelCase {
+                    is_await,
+                    callee,
+                    args,
+                    body,
+                }));
+            }
+            self.skip_blank_newlines();
+            self.eat(&TokenKind::Comma);
+            self.ensure_progress(round_start, "select branches");
+        }
+        self.expect(&TokenKind::RBrace, "'}' to close select");
+        SelectStmt { entries }
     }
 
     /// 当前 token 是否构成语句边界（Newline / `;` / `}` / Eof）——用于区分 `return;` 与 `return expr;`。

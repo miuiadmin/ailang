@@ -5,7 +5,7 @@
 //! 覆盖：checkpoint（§81）/ fn 完整 / stmt 核心 / expr Pratt 全集 / type 泛型+where / 错误恢复。
 //! 复杂控制流（match/select/try_catch/spawn/cancel/for/parallel）留待轮 C。
 
-use ail_ast::{ArmBody, ItemKind, PatternKind, SpawnKind, StmtKind};
+use ail_ast::{ArmBody, ItemKind, PatternKind, SelectEntry, SpawnKind, StmtKind};
 use ail_lexer::tokenize;
 use ail_parser::parse;
 
@@ -365,6 +365,55 @@ fn spawn_cancel_error_recovery() {
     assert_recover("cancel_bare", "package main\nfn f() {\n    cancel\n}\n");
 }
 
+#[test]
+fn select_branches() {
+    // §87 #10 / §21.5：receive/send/await 分支 + timeout + default；
+    // 分支头按 Call 拆 callee/args，绑定体复用 match arm 约定。
+    let src = "package main\nfn f() {\n    select {\n        ch1.receive() { v -> handle1(v) }\n        ch.send(x) { ok -> send_done(ok) }\n        await f() { done() }\n        timeout(d) { give_up() }\n        default { fallback() }\n    }\n}\n";
+    let tokens = tokenize(src);
+    let (module, d) = parse(&tokens);
+    assert!(d.is_empty(), "select must be clean: {d:?}");
+    let ItemKind::Fn(f) = &module.items[0].kind else {
+        panic!("expected fn");
+    };
+    let StmtKind::Select(s) = &f.body.as_ref().expect("body").stmts[0].kind else {
+        panic!("expected select stmt");
+    };
+    assert_eq!(s.entries.len(), 5);
+    let SelectEntry::Case(c0) = &s.entries[0] else { panic!("case 0") };
+    assert!(!c0.is_await);
+    assert!(c0.args.is_empty());
+    assert!(matches!(
+        &c0.callee.kind,
+        ail_ast::ExprKind::Member { field, .. } if field.name == "receive"
+    ));
+    match &c0.body {
+        ArmBody::Inline { binds, stmts } => {
+            assert_eq!(binds.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), vec!["v"]);
+            assert_eq!(stmts.len(), 1);
+        }
+        _ => panic!("expected inline body"),
+    }
+    let SelectEntry::Case(c1) = &s.entries[1] else { panic!("case 1") };
+    assert!(matches!(
+        &c1.callee.kind,
+        ail_ast::ExprKind::Member { field, .. } if field.name == "send"
+    ));
+    assert_eq!(c1.args.len(), 1, "send branch keeps its argument");
+    let SelectEntry::Case(c2) = &s.entries[2] else { panic!("case 2") };
+    assert!(c2.is_await);
+    let SelectEntry::Timeout { expr, .. } = &s.entries[3] else { panic!("timeout") };
+    assert!(matches!(expr.kind, ail_ast::ExprKind::Ident(_)));
+    assert!(matches!(s.entries[4], SelectEntry::Default(_)));
+}
+
+#[test]
+fn select_error_recovery() {
+    // 缺分支体 / 缺 `{` → ≥1 诊断、绝不 panic。
+    assert_recover("select_bare", "package main\nfn f() {\n    select\n}\n");
+    assert_recover("select_timeout_no_body", "package main\nfn f() {\n    select { timeout(d) }\n}\n");
+}
+
 // ─── 错误恢复：绝不 panic，产 Diagnostic ──────────────────────────────
 
 #[test]
@@ -384,8 +433,7 @@ fn error_recovery_truncated_expr() {
 
 #[test]
 fn round_c_deferred_emits_diagnostic() {
-    // select/parallel 仍留轮 C：降级为诊断（不 panic、不静默吞）。
-    // 注：match/try_catch/spawn/cancel 已落地，不再属降级项——`spawn { }` 现应 0 诊断。
-    assert_recover("select_round_c", "package main\nfn f() {\n    select { }\n}\n");
+    // parallel（§87 #9）仍留轮 C：降级为诊断（不 panic、不静默吞）。
+    // 注：match/try_catch/spawn/cancel/select 已落地，不再属降级项——`select { }` 现应 0 诊断。
     assert_recover("parallel_round_c", "package main\nfn f() {\n    parallel for x in xs { }\n}\n");
 }
