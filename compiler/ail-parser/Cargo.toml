@@ -1,0 +1,12 @@
+[package]
+name = "ail-parser"
+description = "AILang 手写递归下降 + Pratt parser（AILANG.md §71）"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ail-ast = { path = "../ail-ast" }
+ail-lexer = { path = "../ail-lexer" }

@@ -14,3 +14,4 @@ path = "src/main.rs"
 [dependencies]
 ail-ast = { path = "../ail-ast" }
 ail-lexer = { path = "../ail-lexer" }
+ail-parser = { path = "../ail-parser" }

@@ -1,0 +1,191 @@
+//! ail-parser golden 测试（Phase 1 parser A）。
+//!
+//! 对 §27 子集源码断言：合法源 → 0 诊断（且 AST 结构正确）；错误源 → ≥1 诊断但**绝不 panic**
+//! （§69.3 line 2782：一切语法错走 Diagnostic + 错误恢复）。
+//! 覆盖：checkpoint（§81）/ fn 完整 / stmt 核心 / expr Pratt 全集 / type 泛型+where / 错误恢复。
+//! 复杂控制流（match/select/try_catch/spawn/cancel/for/parallel）留待轮 C。
+
+use ail_ast::{ItemKind, StmtKind};
+use ail_lexer::tokenize;
+use ail_parser::parse;
+
+fn diags(src: &str) -> Vec<ail_ast::Diagnostic> {
+    let tokens = tokenize(src);
+    let (_module, diags) = parse(&tokens);
+    diags
+}
+
+/// 合法源须 0 诊断。
+fn assert_clean(name: &str, src: &str) {
+    let d = diags(src);
+    assert!(d.is_empty(), "[{name}] expected 0 diagnostics, got {}: {d:?}", d.len());
+}
+
+/// 错误源须 ≥1 诊断但**不 panic**（错误恢复）。
+fn assert_recover(name: &str, src: &str) {
+    let d = diags(src);
+    assert!(!d.is_empty(), "[{name}] expected ≥1 diagnostic for malformed source");
+}
+
+#[test]
+fn checkpoint_phase1() {
+    // §81 checkpoint：合法 Module、0 诊断。
+    let src = "package main\nfn main() { print(\"hello\") }\n";
+    let tokens = tokenize(src);
+    let (module, d) = parse(&tokens);
+    assert!(d.is_empty(), "checkpoint must be clean: {d:?}");
+    assert_eq!(module.package.0.len(), 1);
+    assert_eq!(module.package.0[0].name, "main");
+    assert_eq!(module.items.len(), 1, "one item (fn main)");
+    assert!(matches!(module.items[0].kind, ItemKind::Fn(_)));
+}
+
+#[test]
+fn fn_full() {
+    // pure/async + 泛型 + 参数 mode + ret + where + requires/ensures/effects + body。
+    let src = "package app\n\
+pure async fn fetch<T>(x: borrow T, y: move List<int>) -> Option<T>\n\
+    requires { x > 0 }\n\
+    ensures { result == x }\n\
+    effects { network.read }\n\
+{\n    return x\n}\n";
+    assert_clean("fn_full", src);
+}
+
+#[test]
+fn fn_receiver() {
+    // 接收者形 `[mode] self`（§27 line 1484）：borrow_mut self + 普通形参 `n: int`。
+    let src = "package app\nfn step(borrow_mut self, n: int) -> int {\n    return n\n}\n";
+    assert_clean("fn_receiver_self_mut", src);
+}
+
+#[test]
+fn stmt_core() {
+    // let/var/return/throw/if-else/while/loop/unsafe/assign(=,+=,-=)。
+    let src = "package main\nfn f() {\n\
+    let a = 1\n\
+    var b = 2\n\
+    b += 3\n\
+    b -= 1\n\
+    if a > 0 { return a } else { return b }\n\
+    while a < 10 { a = a + 1 }\n\
+    loop { break_marker }\n\
+    unsafe { return a }\n\
+    throw a\n}\n";
+    // loop 内 break_marker 是 ident-expr（轮 C 才支持 break；此处作 expr 占位，应仍 0 诊断）
+    assert_clean("stmt_core", src);
+}
+
+#[test]
+fn expr_pratt() {
+    // 全优先级 + turbofish + struct_init + list/map + send + await/try/cast + compound-assign。
+    let src = "package main\nfn f() {\n\
+    let a = b || c && d == e + f * g\n\
+    let p = -!x as int32\n\
+    let q = h ! Msg\n\
+    let r = await foo::<int>(1, 2)\n\
+    let s = try g()\n\
+    let t = Point { x: 1, y: 2 }\n\
+    let m = [1, 2, 3]\n\
+    let mp = [\"a\": 1, \"b\": 2]\n\
+    let idx = m[0]\n\
+    let fld = t.x\n}\n";
+    assert_clean("expr_pratt", src);
+}
+
+#[test]
+fn type_generic_where() {
+    // 泛型（含 const 形参）+ 类型实参（类型 + 字面量）+ where 多 bound。
+    let src = "package main\n\
+fn g<T, const N: int>(x: Array<int, 3>) -> Result<T, E>\n\
+    where { Ord<T>, Eq<T> }\n\
+{\n    return x\n}\n";
+    assert_clean("type_generic_where", src);
+}
+
+#[test]
+fn decl_items() {
+    // 全声明类 item：struct(+layout+implements)/enum/interface/trait/error/type/meaning/constraint。
+    // §27 line 1486：`struct := layout? "struct" ident ...`——layout(C) 是 struct **前缀**属性。
+    let src = "package app\n\
+layout(C) struct Point implements Drawable, Eq<Point> { x: int, y: int }\n\
+enum Color { Red, Green, Blue }\n\
+error E { NotFound, Io(int) }\n\
+interface Shape<T> { fn area(self) -> float }\n\
+trait Show<T> { fn show(self) -> string }\n\
+type Id = int\n\
+meaning Point: \"a 2D point\"\n\
+constraint Positive: { self > 0 }\n";
+    assert_clean("decl_items", src);
+}
+
+#[test]
+fn ast_structure_if_else() {
+    // 验证 if-else-if 链结构与 Pratt 嵌套（不仅 0 诊断，且 AST 形状正确）。
+    let src = "package main\nfn f() {\n    if a { return 1 } else if b { return 2 } else { return 3 }\n}\n";
+    let tokens = tokenize(src);
+    let (module, d) = parse(&tokens);
+    assert!(d.is_empty());
+    let fn_item = match &module.items[0].kind {
+        ItemKind::Fn(f) => f,
+        _ => panic!("expected fn"),
+    };
+    let body = fn_item.body.as_ref().expect("body");
+    assert_eq!(body.stmts.len(), 1);
+    assert!(matches!(body.stmts[0].kind, StmtKind::If(_)));
+}
+
+#[test]
+fn cond_block_vs_struct_init() {
+    // §16：`if cond {` / `while cond {` 的 `{` 是 then/循环体块，不得被误判为 struct 字面量
+    // （回归：if 链曾因 struct-init 探测吞块而产 10 条诊断）。
+    assert_clean(
+        "if_cond_block",
+        "package main\nfn f() {\n    if a { return 1 }\n    while a < b { a += 1 }\n}\n",
+    );
+    // 括号内 struct 字面量仍合法（同 Rust `no_struct_expr` 在 paren 内解除）。
+    assert_clean(
+        "if_cond_paren_struct_lit",
+        "package main\nfn f() {\n    if (P { x: 1 }) == p { return 1 }\n}\n",
+    );
+}
+
+#[test]
+fn layout_prefix_ast() {
+    // §27 line 1486：`struct := layout? "struct" ident ...`——layout(C) 在 struct 之前；
+    // AST 的 layout 字段承载 repr 名（回归：曾按 struct 之后解析，错位后成员循环死循环）。
+    let src = "package p\nlayout(C) struct Packet { seq: int }\n";
+    let tokens = tokenize(src);
+    let (module, d) = parse(&tokens);
+    assert!(d.is_empty(), "layout prefix must be clean: {d:?}");
+    let ItemKind::Struct(s) = &module.items[0].kind else {
+        panic!("expected struct item");
+    };
+    assert_eq!(s.layout.as_ref().map(|i| i.name.as_str()), Some("C"));
+    assert_eq!(s.name.name, "Packet");
+    assert_eq!(s.members.len(), 1);
+}
+
+// ─── 错误恢复：绝不 panic，产 Diagnostic ──────────────────────────────
+
+#[test]
+fn error_recovery_missing_paren() {
+    assert_recover("missing_paren", "package main\nfn bad {\n}\n");
+}
+
+#[test]
+fn error_recovery_missing_brace() {
+    assert_recover("missing_brace", "package main\nfn bad() {\n    let x = 1\n");
+}
+
+#[test]
+fn error_recovery_truncated_expr() {
+    assert_recover("truncated", "package main\nfn f() {\n    let x =\n}\n");
+}
+
+#[test]
+fn round_c_deferred_emits_diagnostic() {
+    // match/spawn 等复杂控制流本轮降级为诊断（不 panic、不静默吞）。
+    assert_recover("match_round_c", "package main\nfn f() {\n    match x { A => 1 }\n}\n");
+    assert_recover("spawn_round_c", "package main\nfn f() {\n    spawn { }\n}\n");
+}

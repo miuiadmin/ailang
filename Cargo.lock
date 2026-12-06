@@ -24,11 +24,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ail-parser"
+version = "0.1.0"
+dependencies = [
+ "ail-ast",
+ "ail-lexer",
+]
+
+[[package]]
 name = "ailc"
 version = "0.1.0"
 dependencies = [
  "ail-ast",
  "ail-lexer",
+ "ail-parser",
 ]
 
 [[package]]

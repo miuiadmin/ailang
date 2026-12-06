@@ -10,6 +10,9 @@
 
 use std::collections::HashMap;
 
+mod ast;
+pub use ast::*;
+
 // ─── §69.1 Span ──────────────────────────────────────────────
 /// 源码区间。`start`/`end` 为字节偏移；`line`/`col` 为 1-based。
 /// 每个 AST/HIR 节点带 span；`ailc` 持源码 + 行表把 span 渲染为 `main.ail:12:5`（§69.1 line 2764）。

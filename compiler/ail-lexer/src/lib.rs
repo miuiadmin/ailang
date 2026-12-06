@@ -12,6 +12,12 @@
 //! - `::`（turbofish `::<T>`，RFC 0006）与 `=>`（match 臂）**不在 §70 TokenKind**；
 //!   lexer 按 §70 产出 `Colon Colon` / `Eq Gt`，由 parser 组合（不擅改冻结枚举）。
 //! - 字符串/数字字面量的 unescape 与进制扩展是 parser/字面量阶段职责，本 lexer 仅切词。
+//!
+//! **§70 实现期补全（gap 填补）**：§70 TokenKind 枚举（line 2818-2820）漏列 `||`/`&&`/`+=`/`-=`，
+//! 但 §11 优先级表（line 410-412）与 §27 文法（line 1521-1524）权威地使用它们（Pratt level 0/1/2）。
+//! 本 lexer 依文法权威补全 [`TokenKind::OrOr`]/[`TokenKind::AndAnd`]/[`TokenKind::PlusEq`]/
+//! [`TokenKind::MinusEq`]——同 ail-ast「RFC 0008 severity 升级在 Implemented 阶段合并」先例；
+//! 若需冻结 spec 对齐另起 RFC（不擅改冻结 §70 文本）。
 
 use ail_ast::Span;
 use logos::{Filter, Lexer, Logos};
@@ -205,6 +211,21 @@ pub enum TokenKind {
     Lt,
     #[token(">")]
     Gt,
+
+    // ─── 逻辑运算符（§11 level 1/2；内置短路，不可重载 §11 line 422）───
+    // §70 TokenKind 漏列；依 §11 line 411-412 + §27 line 1522-1523 文法权威补全（见模块注释）。
+    #[token("||")]
+    OrOr,
+    #[token("&&")]
+    AndAnd,
+
+    // ─── 复合赋值（§11 level 0；语句级，右结合）───
+    // §70 TokenKind 漏列；依 §11 line 410 + §27 line 1521 文法权威补全（见模块注释）。
+    // 多字符先于单字符声明（logos 最长匹配本已正确，此为惯例清晰）。
+    #[token("+=")]
+    PlusEq,
+    #[token("-=")]
+    MinusEq,
 
     #[token("+")]
     Plus,
@@ -401,6 +422,42 @@ mod tests {
         let ks = kinds("-> == <= :: =>");
         use TokenKind::*;
         assert_eq!(ks, vec![Arrow, EqEq, Le, Colon, Colon, Eq, Gt, Eof]);
+    }
+
+    #[test]
+    fn compound_and_logical_tokens() {
+        // §11/§27 文法权威的 4 个 §70 漏列 token（实现期补全，见模块注释）
+        let ks = kinds("|| && += -=");
+        use TokenKind::*;
+        assert_eq!(ks, vec![OrOr, AndAnd, PlusEq, MinusEq, Eof]);
+    }
+
+    #[test]
+    fn longest_match_compound_assign_vs_single() {
+        // logos 最长匹配：+= (2 字符) 胜过 + (1 字符)；-= 胜过 -
+        use TokenKind::*;
+        assert_eq!(
+            kinds("a += 1"),
+            vec![Ident("a".into()), PlusEq, IntLit(1), Eof]
+        );
+        assert_eq!(
+            kinds("a -= 1"),
+            vec![Ident("a".into()), MinusEq, IntLit(1), Eof]
+        );
+        // 纯 + / - / = 仍各自单字符 token
+        assert_eq!(
+            kinds("a + b - c = d"),
+            vec![
+                Ident("a".into()),
+                Plus,
+                Ident("b".into()),
+                Minus,
+                Ident("c".into()),
+                Eq,
+                Ident("d".into()),
+                Eof
+            ]
+        );
     }
 
     #[test]

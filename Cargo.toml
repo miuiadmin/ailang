@@ -6,6 +6,7 @@ resolver = "2"
 members = [
     "compiler/ail-ast",
     "compiler/ail-lexer",
+    "compiler/ail-parser",
     "compiler/ailc",
 ]
 
@@ -17,7 +18,7 @@ license = "Apache-2.0"
 rust-version = "1.95"
 repository = "https://github.com/miuiadmin/ailang"
 
-# 依赖方向强制（§68 line 2747）：ailc → lexer → ast；循环依赖在编译期被 Cargo 挡掉。
+# 依赖方向强制（§68 line 2747）：ailc → parser → lexer → ast；循环依赖在编译期被 Cargo 挡掉。
 
 # ─── 编译期内存最小化（针对 rustc 进程峰值内存，非 ailc 运行期）─────────
 # 设计取舍：内存优先于编译速度，取向「极致降内存」（防 cargo test 整机 OOM 重启）。
